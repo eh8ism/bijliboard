@@ -89,3 +89,10 @@ tbody tr { transition: background-color .15s ease; }
 tbody tr:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 
 * { -webkit-tap-highlight-color: transparent; }
+
+/* ---------- urdu support ---------- */
+html[lang="ur"] body, html[lang="ur"] .font-display, html[lang="ur"] button, html[lang="ur"] select, html[lang="ur"] input {
+  font-family: 'Noto Naskh Arabic', 'Segoe UI', Tahoma, sans-serif;
+}
+html[lang="ur"] body { line-height: 1.7; }
+.leaflet-container { direction: ltr; }
