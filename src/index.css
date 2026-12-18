@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@import "@fontsource-variable/space-grotesk";
+@import "@fontsource-variable/inter";
+
+:root {
+  --bg: #F4F2EB; --bg2: #ECEBE2; --surface: #FFFFFF; --elevated: #FAFBF8;
+  --text: #202D32; --text2: #687A78; --border: #D9DFD8; --accent: #356D69;
+  --ok: #4F8A68; --out: #C75D59; --verify: #C18A43; --unconf: #87969A;
+}
+:root[data-theme="dark"] {
+  --bg: #151F23; --bg2: #19272B; --surface: #202D32; --elevated: #29383C;
+  --text: #E8EEE9; --text2: #A8B6B0; --border: #35464A; --accent: #75A9A0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #151F23; --bg2: #19272B; --surface: #202D32; --elevated: #29383C;
+    --text: #E8EEE9; --text2: #A8B6B0; --border: #35464A; --accent: #75A9A0;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg2: var(--bg2);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-ink: var(--text);
+  --color-ink2: var(--text2);
+  --color-line: var(--border);
+  --color-accent: var(--accent);
+  --color-ok: var(--ok);
+  --color-out: var(--out);
+  --color-verify: var(--verify);
+  --color-unconf: var(--unconf);
+  --font-display: "Space Grotesk Variable", sans-serif;
+  --font-sans: "Inter Variable", sans-serif;
+  --radius-card: 14px;
+}
+
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  transition: background-color 200ms, color 200ms;
+}
+.tabular { font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+@keyframes pulse-ring { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(2.4); opacity: 0; } }
+.pulse-new { animation: pulse-ring 1.6s ease-out 3; }
