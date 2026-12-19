@@ -99,3 +99,8 @@ html[lang="ur"] body { line-height: 1.7; }
 
 /* ---------- rtl numbers fix ---------- */
 .tabular { direction: ltr; unicode-bidi: isolate; }
+
+/* ---------- bb-pulse ---------- */
+@keyframes bb-pulse { from { stroke-width: 3; stroke-opacity: 1; } to { stroke-width: 22; stroke-opacity: 0; } }
+.pulse-dot { animation: bb-pulse 1.6s ease-out infinite; }
+details > summary::-webkit-details-marker { display: none; }
