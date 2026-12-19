@@ -96,3 +96,6 @@ html[lang="ur"] body, html[lang="ur"] .font-display, html[lang="ur"] button, htm
 }
 html[lang="ur"] body { line-height: 1.7; }
 .leaflet-container { direction: ltr; }
+
+/* ---------- rtl numbers fix ---------- */
+.tabular { direction: ltr; unicode-bidi: isolate; }

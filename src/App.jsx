@@ -153,7 +153,7 @@ export default function App() {
       <header className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 border-b border-line bg-surface">
         <div>
           <h1 className="font-display text-xl font-bold tracking-tight">
-            {lang === 'ur' ? <>بجلی<span className="text-accent">بورڈ</span></> : <>Bijli<span className="text-accent">Board</span></>}
+            {lang === 'ur' ? <>بجلی{' '}<span className="text-accent">بورڈ</span></> : <>Bijli<span className="text-accent">Board</span></>}
           </h1>
           <p className="text-xs text-ink2">{t.tagline}</p>
         </div>
