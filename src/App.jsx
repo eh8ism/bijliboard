@@ -76,15 +76,21 @@ export default function App() {
   const [city, setCity] = useState('All')
   const [now, setNow] = useState(Date.now())
   const [judge, setJudge] = useState(false)
-  const [dark, setDark] = useState(matchMedia('(prefers-color-scheme: dark)').matches)
-  const [lang, setLang] = useState(() => localStorage.getItem('bb-lang') || (navigator.language || '').startsWith('ur') ? 'ur' : 'en')
+  const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
+  const [lang, setLang] = useState(() => localStorage.getItem('bb-lang2') || ((navigator.language || '').toLowerCase().startsWith('ur') ? 'ur' : 'en'))
   const t = T[lang]
+  useEffect(() => {
+    const mq = matchMedia('(prefers-color-scheme: dark)')
+    const on = (e) => setDark(e.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
 
   useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light' }, [dark])
   useEffect(() => {
     document.documentElement.lang = lang
     document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr'
-    localStorage.setItem('bb-lang', lang)
+    localStorage.setItem('bb-lang2', lang)
   }, [lang])
   useEffect(() => { const i = setInterval(() => setNow(Date.now()), 20000); return () => clearInterval(i) }, [])
 
@@ -163,9 +169,6 @@ export default function App() {
           <button onClick={() => setJudge(!judge)}
             className={`rounded-full px-3 py-1 border border-line ${judge ? 'bg-accent text-bg' : 'bg-elevated'}`}>
             {t.judge}
-          </button>
-          <button onClick={() => setDark(!dark)} className="rounded-full px-3 py-1 border border-line bg-elevated">
-            {dark ? t.light : t.dark}
           </button>
           <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')}
             className="rounded-full px-3 py-1 border border-accent bg-elevated font-semibold">
