@@ -9,12 +9,12 @@ const wt = (r) => (r.near === false ? FAR_W : 1)
 const sum = (xs) => xs.reduce((a, b) => a + b, 0)
 
 export const META = {
-  ok: { label: 'Power on', color: 'var(--ok)', hex: '#4F8A68' },
-  unconfirmed: { label: 'Unverified report', color: 'var(--verify)', hex: '#C18A43' },
-  out: { label: 'Light gone', color: 'var(--out)', hex: '#C75D59' },
-  restoring: { label: 'Restoring (verifying)', color: 'var(--verify)', hex: '#C18A43' },
-  fading: { label: 'Maybe restored?', color: 'var(--verify)', hex: '#C18A43' },
-  stale: { label: 'No recent reports', color: 'var(--unconf)', hex: '#87969A' },
+  ok: { label: 'Power on', color: 'var(--ok)', hex: '#3E7658' },
+  unconfirmed: { label: 'Unverified report', color: 'var(--verify)', hex: '#9A6B1F' },
+  out: { label: 'Light gone', color: 'var(--out)', hex: '#B3433A' },
+  restoring: { label: 'Restoring (verifying)', color: 'var(--verify)', hex: '#9A6B1F' },
+  fading: { label: 'Maybe restored?', color: 'var(--verify)', hex: '#9A6B1F' },
+  stale: { label: 'No recent reports', color: 'var(--unconf)', hex: '#7C817E' },
 }
 
 export function analyse(reports, now = Date.now()) {
@@ -88,3 +88,4 @@ export const fmtDur = (ms) => {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`
 }
 export const fmtHour = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
+

@@ -129,9 +129,39 @@ details > summary::-webkit-details-marker { display: none; }
     --on-status: #101211;
   }
 }
+:root {
+  --color-bg: var(--bg); --color-bg2: var(--bg2); --color-surface: var(--surface); --color-elevated: var(--elevated);
+  --color-ink: var(--text); --color-ink2: var(--text2); --color-line: var(--border); --color-accent: var(--accent);
+  --color-ok: var(--ok); --color-out: var(--out); --color-verify: var(--verify); --color-unconf: var(--unconf);
+  --font-display: "Fraunces Variable", Georgia, serif;
+}
 
-body { background: var(--bg) !important; background-image: none !important; }
+body { background: var(--bg) !important; background-image: none !important; color: var(--text) !important; }
 body::before, body::after { display: none !important; }
+
+.bg-bg { background-color: var(--bg) !important; }
+.bg-bg2 { background-color: var(--bg2) !important; }
+.bg-surface { background-color: var(--surface) !important; }
+.bg-elevated { background-color: var(--elevated) !important; }
+.text-ink { color: var(--text) !important; }
+.text-ink2 { color: var(--text2) !important; }
+.border-line { border-color: var(--border) !important; }
+.border, .border-t, .border-b, .border-l, .border-r { border-color: var(--border); }
+.text-accent { color: var(--accent) !important; }
+.border-accent { border-color: var(--accent) !important; }
+.bg-accent { background-color: var(--accent) !important; color: var(--on-accent) !important; }
+.bg-ok { background-color: var(--ok) !important; color: var(--on-status) !important; }
+.bg-out { background-color: var(--out) !important; color: var(--on-status) !important; }
+.bg-verify { background-color: var(--verify) !important; color: var(--on-status) !important; }
+.bg-unconf { background-color: var(--unconf) !important; color: var(--on-status) !important; }
+.text-ok { color: var(--ok) !important; }
+.text-out { color: var(--out) !important; }
+.text-verify { color: var(--verify) !important; }
+.text-unconf { color: var(--unconf) !important; }
+.border-ok { border-color: var(--ok) !important; }
+.border-out { border-color: var(--out) !important; }
+.border-verify { border-color: var(--verify) !important; }
+.border-unconf { border-color: var(--unconf) !important; }
 
 h1, h2, h3, .font-display {
   font-family: "Fraunces Variable", Georgia, serif !important;
@@ -149,9 +179,6 @@ html[lang="ur"] h1, html[lang="ur"] h2, html[lang="ur"] h3, html[lang="ur"] .fon
 .rounded-lg, .rounded-md { border-radius: 3px !important; }
 button, input, select { border-radius: 3px !important; }
 button:hover, [role="button"]:hover, a:hover { transform: none !important; filter: none !important; box-shadow: none !important; }
-
-.bg-accent { background: var(--accent) !important; color: var(--on-accent) !important; }
-.bg-out, .bg-ok, .bg-verify { color: var(--on-status) !important; }
 button { font-weight: 500; letter-spacing: 0.01em; }
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 
