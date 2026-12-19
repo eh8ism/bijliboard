@@ -19,7 +19,9 @@ A community-reported electricity outage map for Pakistan. Load-shedding and faul
 - Status is **computed from raw reports**, not stored, so it can't drift.
 - The same device can't send the same report for the same area within 10 minutes (database trigger).
 - Reports can't be back-dated (row-level security checks `created_at`).
-- Red with no activity for 6 hours becomes grey "No recent reports".
+- Red with no new report for 45 minutes becomes amber "Maybe restored?" and anyone can confirm; after 3 hours with no activity it fades to grey "No recent reports".
+- Reports from phones within 5 km of the area count fully; far or location-off reports count one third.
+- 2-minute undo for your own report. The device ID is a hash of a secret kept on the phone, so nobody else can delete your report.
 - Admin view flags devices with 8+ reports in 24h or reports across 3+ areas.
 
 ## Features
@@ -51,3 +53,8 @@ Run `supabase/schema.sql` in the Supabase SQL Editor first.
 ## Honesty and limits
 
 BijliBoard shows what neighbours report. It does not read utility data, and it says so on every screen. A determined attacker with many devices could still spam it, which is why reports are rate-limited per device and reviewable by an admin.
+
+
+## Anti-prank limits
+The location check stops remote pranks, but it is a deterrent, not proof: GPS can be faked, and one person standing in the area with several browser profiles could still look like several neighbours. Reports are rate-limited per device and an admin can review and delete them. A server-side IP limit is the next step.
+

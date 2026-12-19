@@ -1,13 +1,19 @@
 export const WINDOW = 15 * 60e3
 export const NEED_OUT = 3
 export const NEED_RESTORE = 2
-export const EXPIRE = 6 * 3600e3
+export const FADE = 45 * 60e3
+export const EXPIRE = 3 * 3600e3
+export const FAR_W = 0.34
+const EPS = 1e-9
+const wt = (r) => (r.near === false ? FAR_W : 1)
+const sum = (xs) => xs.reduce((a, b) => a + b, 0)
 
 export const META = {
   ok: { label: 'Power on', color: 'var(--ok)', hex: '#4F8A68' },
   unconfirmed: { label: 'Unverified report', color: 'var(--verify)', hex: '#C18A43' },
   out: { label: 'Light gone', color: 'var(--out)', hex: '#C75D59' },
   restoring: { label: 'Restoring (verifying)', color: 'var(--verify)', hex: '#C18A43' },
+  fading: { label: 'Maybe restored?', color: 'var(--verify)', hex: '#C18A43' },
   stale: { label: 'No recent reports', color: 'var(--unconf)', hex: '#87969A' },
 }
 
@@ -16,43 +22,49 @@ export function analyse(reports, now = Date.now()) {
     .map((r) => ({ ...r, t: +new Date(r.created_at) }))
     .sort((a, b) => a.t - b.t)
   let state = 'ok', since = null, last = 0, cur = null
-  let pend = [], outDev = new Set(), restDev = new Set()
+  let pend = [], outDev = new Set(), restDev = new Map()
   const episodes = []
 
   for (const r of evs) {
+    const w = wt(r)
     if (r.kind === 'out') {
       if (state === 'out') {
         outDev.add(r.device_id); last = r.t
+        restDev = new Map()
         if (r.is_sim) cur.sim++
         continue
       }
       pend = pend.filter((p) => r.t - p.t <= WINDOW && p.d !== r.device_id)
-      pend.push({ d: r.device_id, t: r.t, s: r.is_sim })
-      if (pend.length >= NEED_OUT) {
+      pend.push({ d: r.device_id, t: r.t, s: r.is_sim, w })
+      if (sum(pend.map((p) => p.w)) >= NEED_OUT - EPS) {
         state = 'out'; since = pend[0].t; last = r.t
-        outDev = new Set(pend.map((p) => p.d)); restDev = new Set()
+        outDev = new Set(pend.map((p) => p.d)); restDev = new Map()
         cur = { start: since, end: null, sim: pend.filter((p) => p.s).length }
         pend = []
       }
     } else if (state === 'out') {
-      restDev.add(r.device_id); last = r.t
-      if (restDev.size >= NEED_RESTORE) {
+      restDev.set(r.device_id, Math.max(restDev.get(r.device_id) || 0, w)); last = r.t
+      if (sum([...restDev.values()]) >= NEED_RESTORE - EPS) {
         cur.end = r.t; episodes.push(cur); cur = null
-        state = 'ok'; since = r.t; outDev = new Set(); restDev = new Set()
+        state = 'ok'; since = r.t; outDev = new Set(); restDev = new Map()
       }
     }
   }
 
   const livePend = pend.filter((p) => now - p.t <= WINDOW)
+  const score = sum(livePend.map((p) => p.w))
+  const restoreScore = sum([...restDev.values()])
   let status
   if (state === 'out') {
-    status = now - last > EXPIRE ? 'stale' : restDev.size > 0 ? 'restoring' : 'out'
+    const age = now - last
+    status = age > EXPIRE ? 'stale' : age > FADE ? 'fading' : restDev.size > 0 ? 'restoring' : 'out'
   } else {
     status = livePend.length ? 'unconfirmed' : 'ok'
   }
   return {
     status, since,
-    confirms: outDev.size, restores: restDev.size, pending: livePend.length,
+    confirms: outDev.size, restores: Math.floor(restoreScore + EPS), restoreScore,
+    pending: livePend.length, score,
     episodes, ongoing: state === 'out' && status !== 'stale' ? cur : null,
   }
 }
