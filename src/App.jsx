@@ -47,7 +47,7 @@ const T = {
     nearFail: 'Could not get your location. Pick your area from the list.',
     step2: '2. What is happening at your place?',
     lightGone: 'Light gone', meToo: 'Me too: light is gone here', back: 'Light is back', stillOut: 'Still out here too',
-    fadeYes: 'Yes, power is back here', fadeNo: 'Still out here',
+    fadeYes: 'Yes, power is back here', fadeNo: 'Still out here', youReported: 'You reported light gone. Tap this green button when power comes back.', youBack: 'You confirmed power is back. Waiting for a neighbour to confirm too.',
     sentOut: 'Report sent. When enough neighbours report within 15 min, the area turns red for everyone.',
     sentBack: 'Thanks! Restoration report sent.',
     simSent: 'Simulated neighbour added.',
@@ -91,7 +91,7 @@ const T = {
     nearFail: 'آپ کی لوکیشن نہیں ملی۔ فہرست سے علاقہ چنیں۔',
     step2: '2. آپ کے ہاں کیا ہو رہا ہے؟',
     lightGone: 'بجلی چلی گئی', meToo: 'میرے ہاں بھی بجلی نہیں ہے', back: 'بجلی آ گئی', stillOut: 'یہاں ابھی بھی بجلی نہیں',
-    fadeYes: 'ہاں، یہاں بجلی آ گئی ہے', fadeNo: 'یہاں ابھی بھی بند ہے',
+    fadeYes: 'ہاں، یہاں بجلی آ گئی ہے', fadeNo: 'یہاں ابھی بھی بند ہے', youReported: 'آپ نے بجلی جانے کی رپورٹ دی ہے۔ بجلی آنے پر یہ سبز بٹن دبائیں۔', youBack: 'آپ نے بحالی کی تصدیق کر دی ہے۔ ایک اور پڑوسی کی تصدیق کا انتظار ہے۔',
     sentOut: 'رپورٹ بھیج دی گئی۔ 15 منٹ میں کافی پڑوسیوں کی رپورٹ پر علاقہ سب کے لیے سرخ ہو جائے گا۔',
     sentBack: 'شکریہ! بحالی کی رپورٹ بھیج دی گئی۔',
     simSent: 'نمونہ پڑوسی شامل ہو گیا۔',
@@ -160,6 +160,8 @@ export default function App() {
   const [selId, setSelId] = useState(null)
   const [now, setNow] = useState(Date.now())
   const [judge, setJudge] = useState(false)
+  const [myId, setMyId] = useState('')
+  useEffect(() => { sha(secret()).then(setMyId) }, [])
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const [lang, setLang] = useState(() => localStorage.getItem('bb-lang2') || ((navigator.language || '').toLowerCase().startsWith('ur') ? 'ur' : 'en'))
   const t = T[lang]
@@ -254,7 +256,7 @@ export default function App() {
       <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
         {sel && info[sel.id] && (
           <Panel locs={locs} sel={sel} d={info[sel.id]} now={now} judge={judge} setJudge={setJudge}
-            onSelect={select} add={add} remove={remove} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} />
+            onSelect={select} add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} />
         )}
         <div className="relative h-[55vh] lg:h-auto lg:flex-1 shrink-0">
           <MapView locs={locs} info={info} sel={sel} onSelect={(id) => { select(id); toTop() }} />
@@ -271,7 +273,7 @@ export default function App() {
   )
 }
 
-function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, ranking, t, lang, toTop, labelOf }) {
+function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, ranking, t, lang, toTop, labelOf, reports, myId }) {
   const [toast, setToast] = useState(null)
   const [busy, setBusy] = useState(false)
   const [near, setNear] = useState('')
@@ -283,6 +285,11 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
   const st = useMemo(() => stats(eps), [d])
   const isOut = OUTISH.includes(d.status)
   const fading = d.status === 'fading'
+  const mine = myId ? reports.filter((r) => r.locality_id === sel.id && r.device_id === myId).reduce((a, r) => (!a || new Date(r.created_at) > new Date(a.created_at) ? r : a), null) : null
+  const mineT = mine ? +new Date(mine.created_at) : 0
+  const inEp = !!(isOut && d.since && mineT >= d.since)
+  const iOut = !!mine && mine.kind === 'out' && (d.status === 'unconfirmed' ? now - mineT <= 15 * 60e3 : inEp)
+  const iBack = !!mine && mine.kind === 'restored' && inEp
   const live = isOut || d.status === 'unconfirmed'
   const since = d.since ? fmtDur(now - d.since) : '-'
   const sub = t.sub[d.status](d, since)
@@ -395,7 +402,21 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
 
       <section className="space-y-2">
         <p className="text-sm font-semibold text-ink2">{t.step2}</p>
-        {!isOut ? (
+        {iOut ? (
+          <>
+            <button disabled={busy} onClick={() => send('restored')} className={big} style={{ background: 'var(--ok)', color: '#fff' }}>
+              {fading ? t.fadeYes : t.back}
+            </button>
+            <p className="text-xs text-ink2 text-center">{t.youReported}</p>
+          </>
+        ) : iBack ? (
+          <>
+            <p className="rounded-xl p-3 text-sm border border-line bg-elevated">{t.youBack}</p>
+            <button disabled={busy} onClick={() => send('out')} className={big + ' !py-3 !text-base border border-line bg-elevated'}>
+              {fading ? t.fadeNo : t.stillOut}
+            </button>
+          </>
+        ) : !isOut ? (
           <button disabled={busy} onClick={() => send('out')} className={big} style={{ background: 'var(--out)', color: '#fff' }}>
             {d.status === 'unconfirmed' ? t.meToo : t.lightGone}
           </button>
@@ -404,7 +425,7 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
             <button disabled={busy} onClick={() => send('restored')} className={big} style={{ background: 'var(--ok)', color: '#fff' }}>
               {fading ? t.fadeYes : t.back}
             </button>
-            <button disabled={busy} onClick={() => send('out')} className={`${big} !py-3 !text-base border border-line bg-elevated`}>
+            <button disabled={busy} onClick={() => send('out')} className={big + ' !py-3 !text-base border border-line bg-elevated'}>
               {fading ? t.fadeNo : t.stillOut}
             </button>
           </>

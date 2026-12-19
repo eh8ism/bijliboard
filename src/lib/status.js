@@ -1,7 +1,7 @@
 export const WINDOW = 15 * 60e3
 export const NEED_OUT = 3
 export const NEED_RESTORE = 2
-export const FADE = 45 * 60e3
+export const FADE = 2 * 60e3
 export const EXPIRE = 3 * 3600e3
 export const FAR_W = 0.34
 const EPS = 1e-9
@@ -27,6 +27,7 @@ export function analyse(reports, now = Date.now()) {
 
   for (const r of evs) {
     const w = wt(r)
+    if (r.kind !== 'out' && state !== 'out') { pend = pend.filter((p) => p.d !== r.device_id); continue } // restore cancels its own pending report
     if (r.kind === 'out') {
       if (state === 'out') {
         outDev.add(r.device_id); last = r.t
