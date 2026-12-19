@@ -1,7 +1,7 @@
 export const WINDOW = 15 * 60e3
 export const NEED_OUT = 3
 export const NEED_RESTORE = 2
-export const FADE = 2 * 60e3
+export const FADE = 45 * 60e3
 export const EXPIRE = 3 * 3600e3
 export const FAR_W = 0.34
 const EPS = 1e-9
@@ -9,12 +9,12 @@ const wt = (r) => (r.near === false ? FAR_W : 1)
 const sum = (xs) => xs.reduce((a, b) => a + b, 0)
 
 export const META = {
-  ok: { label: 'Power on', color: 'var(--ok)', hex: '#3E7658' },
-  unconfirmed: { label: 'Unverified report', color: 'var(--verify)', hex: '#9A6B1F' },
-  out: { label: 'Light gone', color: 'var(--out)', hex: '#B3433A' },
-  restoring: { label: 'Restoring (verifying)', color: 'var(--verify)', hex: '#9A6B1F' },
-  fading: { label: 'Maybe restored?', color: 'var(--verify)', hex: '#9A6B1F' },
-  stale: { label: 'No recent reports', color: 'var(--unconf)', hex: '#7C817E' },
+  ok: { label: 'Power on', color: 'var(--ok)', hex: '#3E7658', hexD: '#6FB08A' },
+  unconfirmed: { label: 'Unverified report', color: 'var(--verify)', hex: '#9A6B1F', hexD: '#D1A04D' },
+  out: { label: 'Light gone', color: 'var(--out)', hex: '#B3433A', hexD: '#D9776D' },
+  restoring: { label: 'Restoring (verifying)', color: 'var(--verify)', hex: '#9A6B1F', hexD: '#D1A04D' },
+  fading: { label: 'Maybe restored?', color: 'var(--verify)', hex: '#9A6B1F', hexD: '#D1A04D' },
+  stale: { label: 'No recent reports', color: 'var(--unconf)', hex: '#7C817E', hexD: '#8E9591' },
 }
 
 export function analyse(reports, now = Date.now()) {
@@ -27,7 +27,7 @@ export function analyse(reports, now = Date.now()) {
 
   for (const r of evs) {
     const w = wt(r)
-    if (r.kind !== 'out' && state !== 'out') { pend = pend.filter((p) => p.d !== r.device_id); continue } // restore cancels its own pending report
+    if (r.kind !== 'out' && state !== 'out') { pend = pend.filter((p) => p.d !== r.device_id); continue }
     if (r.kind === 'out') {
       if (state === 'out') {
         outDev.add(r.device_id); last = r.t
@@ -83,9 +83,31 @@ export function stats(eps) {
   return { count: eps.length, avg, peak: best > 0 ? [bi, (bi + 2) % 24] : null }
 }
 
-export const fmtDur = (ms) => {
+export const fmtDur = (ms, lang = 'en') => {
   const m = Math.max(1, Math.round(ms / 60000))
-  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`
+  if (lang === 'ur') {
+    if (m < 60) return m + ' منٹ'
+    const h = Math.floor(m / 60), r = m % 60
+    return r ? h + ' گھنٹے ' + r + ' منٹ' : h + ' گھنٹے'
+  }
+  return m < 60 ? m + ' min' : Math.floor(m / 60) + 'h ' + (m % 60) + 'm'
 }
-export const fmtHour = (h) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`
 
+export const fmtHour = (h, lang = 'en') => {
+  if (lang === 'ur') {
+    const part = h < 12 ? 'صبح' : h < 16 ? 'دوپہر' : h < 20 ? 'شام' : 'رات'
+    return (h % 12 || 12) + ' ' + part
+  }
+  return (h % 12 || 12) + ' ' + (h < 12 ? 'AM' : 'PM')
+}
+
+export const fmtAgo = (ms, lang = 'en') => {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return lang === 'ur' ? 'ابھی' : 'just now'
+  const m = Math.round(s / 60)
+  if (m < 60) return lang === 'ur' ? m + ' منٹ پہلے' : m + ' min ago'
+  const h = Math.round(m / 60)
+  if (h < 24) return lang === 'ur' ? h + ' گھنٹے پہلے' : h + ' h ago'
+  const d = Math.round(h / 24)
+  return lang === 'ur' ? d + ' دن پہلے' : d + ' d ago'
+}
