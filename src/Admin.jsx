@@ -1,192 +1,236 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from './lib/supabase'
 
-const short = (s) => (s || '').slice(0, 8)
-const ago = (t) => {
-  const m = Math.max(0, Math.round((Date.now() - new Date(t)) / 60000))
-  return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`
-}
+const eyebrow = 'text-[11px] uppercase tracking-[0.14em] text-ink2'
+const btn = 'rounded-sm px-3 py-2 text-sm font-medium border border-line bg-surface'
+const primary = 'w-full rounded-sm py-2.5 text-sm font-medium bg-accent'
+const field = 'w-full border border-line bg-surface p-2.5 text-sm text-ink rounded-sm'
+const th = 'py-2 pe-3 text-start text-xs font-normal text-ink2'
+const kpi = 'border-t border-line pt-3'
 
-export default function Admin() {
-  const [session, setSession] = useState(undefined)
+export function Admin() {
+  const [session, setSession] = useState(null)
+  const [ready, setReady] = useState(false)
   const [isAdmin, setIsAdmin] = useState(null)
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
   const [err, setErr] = useState('')
-  const [note, setNote] = useState('')
-  const [locs, setLocs] = useState([])
-  const [reports, setReports] = useState([])
-  const [flaggedOnly, setFlaggedOnly] = useState(false)
-  const [form, setForm] = useState({ name: '', city: '', lat: '', lng: '' })
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
-    return () => sub.subscription.unsubscribe()
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setReady(true) })
+    const sub = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    return () => sub.data.subscription.unsubscribe()
   }, [])
-
-  async function loadAll() {
-    const since = new Date(Date.now() - 7 * 864e5).toISOString()
-    const [l, r] = await Promise.all([
-      supabase.from('localities').select('*').order('name'),
-      supabase.from('reports').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(1000),
-    ])
-    setLocs(l.data || [])
-    setReports(r.data || [])
-  }
 
   useEffect(() => {
     if (!session) { setIsAdmin(null); return }
-    supabase.from('admins').select('email').then(({ data }) => {
-      const ok = !!data?.length
-      setIsAdmin(ok)
-      if (ok) loadAll()
-    })
+    supabase.rpc('is_admin').then(({ data, error }) => setIsAdmin(error ? false : !!data))
   }, [session])
 
   async function login(e) {
     e.preventDefault()
     setErr('')
-    const { error } = await supabase.auth.signInWithPassword({ email, password: pass })
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password: pass })
     if (error) setErr(error.message)
   }
 
-  const name = useMemo(() => Object.fromEntries(locs.map((l) => [l.id, `${l.name}, ${l.city}`])), [locs])
+  let body = null
+  if (!ready) body = <p className="p-6 text-ink2">Loading...</p>
+  else if (!session) {
+    body = (
+      <form onSubmit={login} className="max-w-sm mx-auto px-5 pt-16 space-y-3">
+        <p className={eyebrow}>Admin</p>
+        <h2 className="font-display text-3xl">Sign in</h2>
+        <input className={field} type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input className={field} type="password" placeholder="Password" value={pass} onChange={(e) => setPass(e.target.value)} />
+        <button className={primary} type="submit">Sign in</button>
+        {err && <p className="text-sm" style={{ color: 'var(--out)' }}>{err}</p>}
+      </form>
+    )
+  } else if (isAdmin === null) body = <p className="p-6 text-ink2">Checking access...</p>
+  else if (!isAdmin) {
+    body = (
+      <div className="max-w-sm mx-auto px-5 pt-16 space-y-3">
+        <h2 className="font-display text-3xl">Not an admin</h2>
+        <p className="text-sm text-ink2">Signed in as {session.user.email}, but this email is not in the admins table (lowercase, exact match).</p>
+      </div>
+    )
+  } else body = <Dash />
 
-  const flags = useMemo(() => {
-    const day = Date.now() - 864e5
-    const by = {}
-    reports.filter((r) => !r.is_sim && new Date(r.created_at) > day).forEach((r) => {
-      const o = (by[r.device_id] ||= { n: 0, areas: new Set() })
-      o.n++; o.areas.add(r.locality_id)
-    })
-    const out = {}
-    Object.entries(by).forEach(([d, o]) => {
-      if (o.n >= 8) out[d] = `${o.n} reports in 24h`
-      else if (o.areas.size >= 3) out[d] = `${o.areas.size} different areas in 24h`
-    })
-    return out
-  }, [reports])
-
-  const real = reports.filter((r) => !r.is_sim)
-  const rows = (flaggedOnly ? reports.filter((r) => flags[r.device_id]) : reports).slice(0, 200)
-
-  async function del(ids) {
-    setNote('')
-    const { data, error } = await supabase.from('reports').delete().in('id', ids).select('id')
-    if (error || !data?.length) setNote('Delete failed: ' + (error?.message || 'not allowed (check admin SQL)'))
-    else { setReports((r) => r.filter((x) => !ids.includes(x.id))); setNote(`Deleted ${data.length} report(s).`) }
-  }
-
-  async function addLoc(e) {
-    e.preventDefault()
-    setNote('')
-    const row = { name: form.name.trim(), city: form.city.trim(), lat: parseFloat(form.lat), lng: parseFloat(form.lng) }
-    if (!row.name || !row.city || isNaN(row.lat) || isNaN(row.lng)) { setNote('Fill all four fields (lat/lng as numbers).'); return }
-    const { error } = await supabase.from('localities').insert(row)
-    if (error) setNote('Add failed: ' + error.message)
-    else { setForm({ name: '', city: '', lat: '', lng: '' }); setNote('Locality added.'); loadAll() }
-  }
-
-  const box = 'rounded-2xl border border-line bg-elevated p-5'
-  const inp = 'rounded-xl border border-line bg-surface p-3 text-ink w-full'
-
-  let body
-  if (session === undefined) body = <p className="text-ink2">Loading...</p>
-  else if (!session) body = (
-    <form onSubmit={login} className={`${box} max-w-sm mx-auto space-y-3`}>
-      <h2 className="font-display text-xl font-semibold">Admin login</h2>
-      <input className={inp} type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      <input className={inp} type="password" placeholder="Password" value={pass} onChange={(e) => setPass(e.target.value)} />
-      <button className="w-full rounded-xl py-3 font-semibold bg-accent text-bg">Sign in</button>
-      {err && <p className="text-sm" style={{ color: 'var(--out)' }}>{err}</p>}
-    </form>
-  )
-  else if (isAdmin === null) body = <p className="text-ink2">Checking access...</p>
-  else if (!isAdmin) body = (
-    <div className={`${box} max-w-sm mx-auto space-y-3`}>
-      <p>This account is not an admin.</p>
-      <button onClick={() => supabase.auth.signOut()} className="rounded-xl border border-line px-4 py-2">Sign out</button>
+  return (
+    <div className="h-full overflow-y-auto bg-bg text-ink">
+      <header className="flex items-center justify-between px-5 h-14 border-b border-line bg-bg sticky top-0 z-10">
+        <h1 className="font-display text-2xl">Bijli<span className="text-ink2">Board</span> <span className="text-ink2 text-base">admin</span></h1>
+        <div className="flex gap-2">
+          <a href="/" className={btn}>Back to the map</a>
+          {session && <button className={btn} onClick={() => supabase.auth.signOut()}>Sign out</button>}
+        </div>
+      </header>
+      {body}
     </div>
   )
-  else body = (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
-        {[
-          ['Reports (7d)', reports.length],
-          ['Real', real.length],
-          ['Simulated', reports.length - real.length],
-          ['Real devices', new Set(real.map((r) => r.device_id)).size],
-        ].map(([k, v]) => (
-          <div key={k} className={box}><div className="tabular text-3xl font-bold">{v}</div><div className="text-xs text-ink2">{k}</div></div>
+}
+
+function Dash() {
+  const [reports, setReports] = useState([])
+  const [cells, setCells] = useState([])
+  const [counts, setCounts] = useState({ all: 0, real: 0 })
+  const [realOnly, setRealOnly] = useState(true)
+  const [flagOnly, setFlagOnly] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [f, setF] = useState({ name: '', city: '', lat: '', lng: '' })
+
+  async function load() {
+    const since = new Date(Date.now() - 7 * 864e5).toISOString()
+    const a = await supabase.from('reports').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(1000)
+    const b = await supabase.from('cells').select('*').limit(2000)
+    const c1 = await supabase.from('reports').select('*', { count: 'exact', head: true })
+    const c2 = await supabase.from('reports').select('*', { count: 'exact', head: true }).eq('is_sim', false)
+    setReports(a.data || [])
+    setCells(b.data || [])
+    setCounts({ all: c1.count || 0, real: c2.count || 0 })
+  }
+  useEffect(() => { load() }, [])
+
+  const names = useMemo(() => {
+    const m = {}
+    cells.forEach((c) => { m[c.cell] = c })
+    return m
+  }, [cells])
+  const label = (k) => (names[k] ? names[k].name + (names[k].city ? ', ' + names[k].city : '') : (k || 'unknown'))
+
+  const sus = useMemo(() => {
+    const day = Date.now() - 864e5
+    const g = {}
+    reports.filter((r) => !r.is_sim && +new Date(r.created_at) >= day).forEach((r) => {
+      const x = g[r.device_id] || (g[r.device_id] = { id: r.device_id, n: 0, cells: new Set() })
+      x.n++
+      x.cells.add(r.cell)
+    })
+    return Object.values(g).filter((x) => x.n >= 8 || x.cells.size >= 3)
+  }, [reports])
+  const flagged = useMemo(() => new Set(sus.map((x) => x.id)), [sus])
+
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0)
+  const realToday = reports.filter((r) => !r.is_sim && +new Date(r.created_at) >= +d0).length
+  const rows = reports.filter((r) => (!realOnly || !r.is_sim) && (!flagOnly || flagged.has(r.device_id))).slice(0, 80)
+  const areas = [...cells].sort((a, b) => (a.city || '').localeCompare(b.city || '') || a.name.localeCompare(b.name))
+
+  async function delReport(id) {
+    const { error } = await supabase.from('reports').delete().eq('id', id)
+    if (error) setMsg(error.message)
+    else setReports((r) => r.filter((x) => x.id !== id))
+  }
+  async function delDevice(dev) {
+    if (!confirm('Delete ALL reports from this device?')) return
+    const { error } = await supabase.from('reports').delete().eq('device_id', dev)
+    if (error) setMsg(error.message)
+    else { setReports((r) => r.filter((x) => x.device_id !== dev)); setMsg('Device reports deleted.') }
+  }
+  async function addArea(e) {
+    e.preventDefault()
+    const lat = parseFloat(f.lat), lng = parseFloat(f.lng)
+    if (!f.name.trim() || isNaN(lat) || isNaN(lng)) { setMsg('Name, latitude and longitude are required.'); return }
+    const key = Math.floor(lat * 100) + '_' + Math.floor(lng * 100)
+    const row = { cell: key, lat: (Math.floor(lat * 100) + 0.5) / 100, lng: (Math.floor(lng * 100) + 0.5) / 100, name: f.name.trim(), city: f.city.trim() }
+    const { error } = await supabase.from('cells').upsert(row, { onConflict: 'cell', ignoreDuplicates: true })
+    if (error) setMsg(error.message)
+    else { setMsg('Area added (or it already existed): ' + key); setF({ name: '', city: '', lat: '', lng: '' }); load() }
+  }
+  async function renameArea(c) {
+    const name = prompt('New name for this area', c.name)
+    if (!name || !name.trim()) return
+    const a = await supabase.from('cells').update({ name: name.trim() }).eq('cell', c.cell).select()
+    if (a.error || !a.data || a.data.length === 0) setMsg((a.error ? a.error.message : 'Not allowed yet.') + ' Run the admin SQL for areas, then try again.')
+    else { setMsg('Renamed.'); load() }
+  }
+  async function delArea(c) {
+    if (!confirm('Delete area ' + c.name + ' and all its reports?')) return
+    const a = await supabase.from('cells').delete().eq('cell', c.cell).select()
+    if (a.error || !a.data || a.data.length === 0) { setMsg((a.error ? a.error.message : 'Not allowed yet.') + ' Run the admin SQL for areas, then try again.'); return }
+    await supabase.from('reports').delete().eq('cell', c.cell)
+    setMsg('Deleted ' + c.name + '.')
+    load()
+  }
+
+  return (
+    <div className="max-w-4xl mx-auto px-5 pt-8 pb-16">
+      <div className="flex items-center justify-between">
+        <h2 className="font-display text-4xl">Overview</h2>
+        <button onClick={load} className={btn}>Refresh</button>
+      </div>
+      {msg && <p className="mt-4 text-sm border border-line bg-surface p-3 rounded-sm">{msg}</p>}
+
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 mt-6">
+        <div className={kpi}><div className={eyebrow}>All reports</div><div className="tabular font-display text-4xl mt-1">{counts.all}</div></div>
+        <div className={kpi}><div className={eyebrow}>Real reports</div><div className="tabular font-display text-4xl mt-1">{counts.real}</div></div>
+        <div className={kpi}><div className={eyebrow}>Real today</div><div className="tabular font-display text-4xl mt-1">{realToday}</div></div>
+        <div className={kpi}><div className={eyebrow}>Areas</div><div className="tabular font-display text-4xl mt-1">{cells.length}</div></div>
+      </div>
+
+      <section className="mt-10 border-t border-line pt-4">
+        <div className={eyebrow}>Suspicious devices (24h: 8+ reports or 3+ areas)</div>
+        {sus.length === 0 && <p className="text-sm text-ink2 mt-3">None right now.</p>}
+        {sus.map((x) => (
+          <div key={x.id} className="flex items-center justify-between py-3 border-b border-line text-sm">
+            <span className="tabular">{String(x.id).slice(0, 8)} <span className="text-ink2">{x.n} reports, {x.cells.size} areas</span></span>
+            <button onClick={() => delDevice(x.id)} className="underline" style={{ color: 'var(--out)' }}>Delete all</button>
+          </div>
         ))}
-      </div>
+      </section>
 
-      <div className={box}>
-        <h2 className="font-display font-semibold mb-2">Suspicious devices ({Object.keys(flags).length})</h2>
-        {Object.keys(flags).length === 0 && <p className="text-sm text-ink2">None flagged right now.</p>}
-        <ul className="space-y-2">
-          {Object.entries(flags).map(([d, why]) => (
-            <li key={d} className="flex items-center justify-between gap-3 text-sm">
-              <span><b className="tabular">{short(d)}</b> <span className="text-ink2">{why}</span></span>
-              <button className="rounded-lg px-3 py-1 text-white" style={{ background: 'var(--out)' }}
-                onClick={() => confirm(`Delete all reports from ${short(d)}?`) && del(reports.filter((r) => r.device_id === d).map((r) => r.id))}>
-                Delete all
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      <div className={box}>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="font-display font-semibold">Recent reports</h2>
-          <label className="text-sm flex items-center gap-2">
-            <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} /> Flagged only
-          </label>
+      <section className="mt-10 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className={eyebrow}>Recent reports</div>
+          <div className="flex gap-4 text-sm">
+            <label className="flex items-center gap-2"><input type="checkbox" checked={realOnly} onChange={(e) => setRealOnly(e.target.checked)} /> Real only</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={flagOnly} onChange={(e) => setFlagOnly(e.target.checked)} /> Flagged only</label>
+          </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="text-left text-ink2"><tr><th className="py-1">When</th><th>Area</th><th>Kind</th><th>Device</th><th></th></tr></thead>
+        <div className="overflow-x-auto mt-3">
+          <table className="w-full text-sm min-w-[640px]">
+            <thead><tr><th className={th}>Time</th><th className={th}>Area</th><th className={th}>Kind</th><th className={th}>Near</th><th className={th}>Source</th><th className={th}>Device</th><th className={th}></th></tr></thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className="border-t border-line">
-                  <td className="py-2 tabular whitespace-nowrap">{ago(r.created_at)}</td>
-                  <td>{name[r.locality_id] || r.locality_id}</td>
-                  <td style={{ color: r.kind === 'out' ? 'var(--out)' : 'var(--ok)' }}>{r.kind}</td>
-                  <td className="tabular">{r.is_sim ? <span style={{ color: 'var(--verify)' }}>sim</span> : short(r.device_id)}{flags[r.device_id] && ' ⚠'}</td>
-                  <td className="text-right"><button className="text-ink2 underline" onClick={() => del([r.id])}>delete</button></td>
+                  <td className="py-2 pe-3 whitespace-nowrap">{new Date(r.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</td>
+                  <td className="pe-3">{label(r.cell)}</td>
+                  <td className="pe-3" style={{ color: r.kind === 'out' ? 'var(--out)' : 'var(--ok)' }}>{r.kind === 'out' ? 'light gone' : 'power back'}</td>
+                  <td className="pe-3">{r.near ? 'near' : 'far'}</td>
+                  <td className="pe-3">{r.is_sim ? 'demo' : 'real'}</td>
+                  <td className="pe-3 tabular text-ink2">{String(r.device_id).slice(0, 6)}{flagged.has(r.device_id) ? ' (flagged)' : ''}</td>
+                  <td><button onClick={() => delReport(r.id)} className="underline text-ink2">Delete</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {rows.length === 0 && <p className="text-sm text-ink2 mt-3">No reports match.</p>}
         </div>
-      </div>
+      </section>
 
-      <form onSubmit={addLoc} className={`${box} space-y-3`}>
-        <h2 className="font-display font-semibold">Add locality</h2>
-        <div className="grid grid-cols-2 gap-3">
-          <input className={inp} placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          <input className={inp} placeholder="City" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-          <input className={inp} placeholder="Latitude" value={form.lat} onChange={(e) => setForm({ ...form, lat: e.target.value })} />
-          <input className={inp} placeholder="Longitude" value={form.lng} onChange={(e) => setForm({ ...form, lng: e.target.value })} />
+      <section className="mt-10 border-t border-line pt-4">
+        <div className={eyebrow}>Areas</div>
+        <form onSubmit={addArea} className="grid grid-cols-2 sm:grid-cols-5 gap-2 mt-3">
+          <input className={field} placeholder="Name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+          <input className={field} placeholder="City" value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })} />
+          <input className={field} placeholder="Latitude" value={f.lat} onChange={(e) => setF({ ...f, lat: e.target.value })} />
+          <input className={field} placeholder="Longitude" value={f.lng} onChange={(e) => setF({ ...f, lng: e.target.value })} />
+          <button className={primary} type="submit">Add area</button>
+        </form>
+        <div className="max-h-96 overflow-y-auto mt-4">
+          {areas.map((c) => (
+            <div key={c.cell} className="flex items-center justify-between py-2.5 border-t border-line text-sm">
+              <span>{c.name} <span className="text-ink2">{c.city}</span></span>
+              <span className="flex gap-4">
+                <button onClick={() => renameArea(c)} className="underline text-ink2">Rename</button>
+                <button onClick={() => delArea(c)} className="underline" style={{ color: 'var(--out)' }}>Delete</button>
+              </span>
+            </div>
+          ))}
         </div>
-        <button className="rounded-xl px-5 py-3 font-semibold bg-accent text-bg">Add</button>
-      </form>
-      {note && <p className="text-sm">{note}</p>}
-    </div>
-  )
-
-  return (
-    <div className="h-full overflow-y-auto">
-      <header className="flex items-center justify-between px-5 py-3 border-b border-line bg-surface">
-        <h1 className="font-display text-xl font-bold">Bijli<span className="text-accent">Board</span> admin</h1>
-        <div className="flex gap-2 text-sm">
-          <a href="#" onClick={() => { location.hash = '' }} className="rounded-full px-3 py-1 border border-line bg-elevated">Back to map</a>
-          {session && <button onClick={() => supabase.auth.signOut()} className="rounded-full px-3 py-1 border border-line bg-elevated">Sign out</button>}
-        </div>
-      </header>
-      <div className="p-5 max-w-4xl mx-auto">{body}</div>
+      </section>
     </div>
   )
 }
+
+export default Admin

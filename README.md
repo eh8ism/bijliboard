@@ -65,3 +65,8 @@ The location check stops remote pranks, but it is a deterrent, not proof: GPS ca
 - Only the 1 km square is stored, never your exact position. Street names come from OpenStreetMap.
 - Reporting needs location (you must be within about 1.2 km of the square). Demo mode lets judges try it from anywhere; those reports are marked simulated.
 - Limit: people on opposite sides of a square border are in different groups. The proximity check runs in the app, so it deters casual pranks but is not proof.
+
+## Estimates and alerts
+- "Kab aaye gi?": when an area is out and has at least 2 finished past outages, BijliBoard shows how long past outages there lasted and when power is often back. It is an estimate from community reports, not a promise.
+- Alerts: "Alert me when this area changes" sends a browser notification when the area turns red or comes back. It works while BijliBoard is open in a tab. There is no push server and no account.
+- Demo player: a 20-second scripted replay shows the whole mechanism on any area using labelled simulated neighbours.

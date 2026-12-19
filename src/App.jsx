@@ -92,6 +92,18 @@ const T = {
     footer: 'Only the 1 km square is saved, never your exact location. Community-reported, not official utility data. Demo history and demo-mode reports are simulated and labeled.',
     install: 'Install', offline: 'You are offline. Showing the last loaded data.', quiet: 'No reports in the last 24 hours. Be the first.',
     todayN: (n) => 'Today: ' + n,
+    tryDemo: 'Try demo mode (for judges)', gateDemo: 'Try the demo (judges)',
+    demoBanner: 'Demo mode: your reports are marked simulated and can be sent from anywhere.', demoExit: 'Exit',
+    playDemo: 'Play 20-second demo', playing: 'Playing demo...',
+    demo1: 'Neighbour 1 reports: light gone. One report is not enough.',
+    demo2: 'Neighbour 2 reports. Still unverified.',
+    demo3: 'Neighbour 3 reports. The area turns red for everyone.',
+    demo4: 'Power returns. Neighbour 1 confirms.',
+    demo5: 'Neighbour 2 confirms. The area is green again.',
+    etaTitle: (avg, left) => (left ? 'Past outages here lasted about ' + avg + '. Often back within ' + left + '.' : 'Already longer than the usual ' + avg + ' here.'),
+    etaNote: 'Estimate from past community reports, not a promise.',
+    watch: 'Alert me when this area changes', watching: 'Alerts are on for this area', watchNote: 'Alerts work while BijliBoard is open in a browser tab.', watchDenied: 'Notifications are blocked in your browser.',
+    notifyOut: (n) => 'Power cut confirmed in ' + n, notifyBack: (n) => 'Power is back in ' + n,
     act: (name, kind, sim, ago) => name + ' · ' + (kind === 'out' ? 'light gone' : 'power back') + (sim ? ' (demo)' : '') + ' · ' + ago,
     back2map: 'Back to the map',
     statsTitle: 'Pakistan this week', statsSub: 'Community-reported outages over the last 7 days.',
@@ -155,6 +167,18 @@ const T = {
     footer: 'صرف 1 کلومیٹر کا خانہ محفوظ ہوتا ہے، آپ کی اصل لوکیشن نہیں۔ یہ عوامی رپورٹس پر مبنی ہے، سرکاری ڈیٹا نہیں۔ ڈیمو ہسٹری اور ڈیمو موڈ کی رپورٹس نمونہ ہیں اور ان پر لیبل لگا ہے۔',
     install: 'انسٹال', offline: 'آپ آف لائن ہیں۔ آخری لوڈ شدہ ڈیٹا دکھایا جا رہا ہے۔', quiet: 'پچھلے 24 گھنٹوں میں کوئی رپورٹ نہیں۔ پہلے آپ بنیں۔',
     todayN: (n) => 'آج: ' + n,
+    tryDemo: 'ڈیمو موڈ آزمائیں (ججز کے لیے)', gateDemo: 'ڈیمو آزمائیں (ججز)',
+    demoBanner: 'ڈیمو موڈ: آپ کی رپورٹس نمونہ شمار ہوتی ہیں اور کہیں سے بھی بھیجی جا سکتی ہیں۔', demoExit: 'بند کریں',
+    playDemo: '20 سیکنڈ کا ڈیمو چلائیں', playing: 'ڈیمو چل رہا ہے...',
+    demo1: 'پہلا پڑوسی رپورٹ کرتا ہے: بجلی چلی گئی۔ ایک رپورٹ کافی نہیں۔',
+    demo2: 'دوسرا پڑوسی رپورٹ کرتا ہے۔ ابھی غیر تصدیق شدہ۔',
+    demo3: 'تیسرا پڑوسی رپورٹ کرتا ہے۔ علاقہ سب کے لیے سرخ ہو گیا۔',
+    demo4: 'بجلی آ گئی۔ پہلا پڑوسی تصدیق کرتا ہے۔',
+    demo5: 'دوسرا پڑوسی تصدیق کرتا ہے۔ علاقہ پھر سبز ہو گیا۔',
+    etaTitle: (avg, left) => (left ? 'یہاں پچھلی بندشیں تقریباً ' + avg + ' رہیں۔ اکثر ' + left + ' میں بحال ہو جاتی ہے۔' : 'یہاں بندش معمول کے ' + avg + ' سے طویل ہو چکی ہے۔'),
+    etaNote: 'یہ پچھلی عوامی رپورٹس کا اندازہ ہے، وعدہ نہیں۔',
+    watch: 'اس علاقے میں تبدیلی پر مجھے بتائیں', watching: 'اس علاقے کے الرٹس آن ہیں', watchNote: 'الرٹس تب کام کرتے ہیں جب بجلی بورڈ کسی ٹیب میں کھلا ہو۔', watchDenied: 'براؤزر میں نوٹیفکیشنز بلاک ہیں۔',
+    notifyOut: (n) => n + ' میں بجلی کی بندش کی تصدیق ہو گئی', notifyBack: (n) => n + ' میں بجلی بحال ہو گئی',
     act: (name, kind, sim, ago) => name + ' · ' + (kind === 'out' ? 'بجلی گئی' : 'بجلی آئی') + (sim ? ' (ڈیمو)' : '') + ' · ' + ago,
     back2map: 'نقشے پر واپس',
     statsTitle: 'اس ہفتے پاکستان', statsSub: 'پچھلے 7 دن کی عوامی رپورٹس پر مبنی بندشیں۔',
@@ -284,7 +308,7 @@ export default function App() {
     localStorage.setItem('bb-lang2', lang)
   }, [lang])
   useEffect(() => {
-    const i = setInterval(() => setNow(Date.now()), 20000)
+    const i = setInterval(() => setNow(Date.now()), 5000)
     const k = setInterval(() => setTick((n) => n + 1), 4000)
     return () => { clearInterval(i); clearInterval(k) }
   }, [])
@@ -432,6 +456,46 @@ export default function App() {
     if (o) { selectKey(o.cell, true); toTop() }
   }
   const labelOf = (k) => (t.labels ? t.labels[k] : META[k].label)
+  const [watch, setWatch] = useState(() => { try { return JSON.parse(localStorage.getItem('bb-watch') || '[]') } catch (e) { return [] } })
+  const prevSt = useRef({})
+  const notify = async (title, body) => {
+    try {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+      const reg = navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null
+      if (reg && reg.showNotification) reg.showNotification(title, { body: body, icon: '/icon-192.png', tag: 'bijli-' + title })
+      else new Notification(title, { body: body, icon: '/icon-192.png' })
+    } catch (e) {}
+  }
+  useEffect(() => {
+    Object.keys(info).forEach((k) => {
+      const s = info[k].status
+      const p = prevSt.current[k]
+      prevSt.current[k] = s
+      if (!p || p === s || watch.indexOf(k) < 0) return
+      if (s === 'out') notify(t.notifyOut(nameOf(k)), t.sub.out(info[k], fmtDur(now - info[k].since, lang)))
+      else if (s === 'ok' && (p === 'out' || p === 'restoring' || p === 'fading')) notify(t.notifyBack(nameOf(k)), labelOf('ok'))
+    })
+  }, [info])
+  const toggleWatch = async () => {
+    if (!selKey) return true
+    if (watch.indexOf(selKey) >= 0) {
+      const w = watch.filter((x) => x !== selKey)
+      setWatch(w); localStorage.setItem('bb-watch', JSON.stringify(w))
+      return true
+    }
+    if (typeof Notification === 'undefined') return false
+    let perm = Notification.permission
+    if (perm === 'default') perm = await Notification.requestPermission()
+    if (perm !== 'granted') return false
+    const w = watch.concat([selKey])
+    setWatch(w); localStorage.setItem('bb-watch', JSON.stringify(w))
+    return true
+  }
+  const demoGo = () => {
+    setJudge(true); setGate(false)
+    const c = cellList.find((x) => x.name === 'Attock City') || cellList[0]
+    if (c) { selectKey(c.cell, true); toTop() }
+  }
 
   const ensureCell = async () => {
     if (!selCell || cells[selKey]) return
@@ -467,6 +531,7 @@ export default function App() {
             <button onClick={() => askLoc(true)} disabled={geo === 'wait'} className="w-full mt-6 rounded-sm py-4 text-base font-medium bg-accent">
               {geo === 'wait' ? t.gateWait : t.gateAllow}
             </button>
+            <button onClick={demoGo} className="w-full mt-3 rounded-sm py-3 text-sm font-medium border border-line bg-surface">{t.gateDemo}</button>
             <button onClick={() => setGate(false)} className="w-full mt-3 py-2 text-sm text-ink2 underline">{t.gateSkip}</button>
             <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')} className="mt-6 text-xs text-ink2">{t.lang}</button>
           </div>
@@ -489,6 +554,12 @@ export default function App() {
         </div>
       </header>
 
+      {judge && view !== 'stats' && (
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-1.5 text-xs border-b border-line bg-bg2">
+          <span>{t.demoBanner}</span>
+          <button onClick={() => setJudge(false)} className="underline shrink-0">{t.demoExit}</button>
+        </div>
+      )}
       {view === 'stats' ? (
         <StatsPage t={t} lang={lang} cellList={cellList} info={info} ranking={ranking} reports={reports} onPick={(k) => selectKey(k, true)} />
       ) : (
@@ -496,7 +567,7 @@ export default function App() {
           {selCell && info[selKey] && (
             <Panel cell={selCell} d={info[selKey]} cellList={cellList} info={info} me={me} geo={geo} now={now} judge={judge} setJudge={setJudge}
               onSelect={(k) => { selectKey(k, true); toTop() }} onLocate={() => askLoc(true)} ensureCell={ensureCell}
-              add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} />
+              add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} watching={watch.indexOf(selKey) >= 0} onWatch={toggleWatch} />
           )}
           <div className="relative order-1 lg:order-2 h-[46vh] lg:h-auto lg:flex-1 shrink-0">
             <MapView cells={cellList} info={info} selKey={selKey} me={me} focus={focus} dark={dark}
@@ -517,7 +588,7 @@ export default function App() {
 
       <footer className="shrink-0 h-9 flex items-center gap-3 px-4 border-t border-line bg-surface text-xs text-ink2">
         <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ background: online ? 'var(--ok)' : 'var(--out)' }} />
-        <span className="flex-1 min-w-0 truncate">{barText}</span>
+        <button onClick={() => { if (online && events.length) { selectKey(events[tick % events.length].cell, true); toTop() } }} className="flex-1 min-w-0 truncate text-start">{barText}</button>
         <span className="tabular hidden sm:inline shrink-0">{t.todayN(today)}</span>
         {installEvt && <button onClick={install} className="px-2 py-0.5 border border-line rounded-sm text-ink">{t.install}</button>}
       </footer>
@@ -584,11 +655,13 @@ function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
   )
 }
 
-function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelect, onLocate, ensureCell, add, remove, ranking, t, lang, toTop, labelOf, reports, myId }) {
+function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelect, onLocate, ensureCell, add, remove, ranking, t, lang, toTop, labelOf, reports, myId, watching, onWatch }) {
   const [toast, setToast] = useState(null)
   const [busy, setBusy] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
   const [last, setLast] = useState(null)
+  const [demo, setDemo] = useState(false)
+  const [cap, setCap] = useState('')
   const [seen] = useState(() => !!localStorage.getItem('bb-seen'))
   const m = META[d.status]
   const label = labelOf(d.status)
@@ -688,6 +761,39 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
     setImgBusy(false)
   }
 
+  const doneEps = eps.filter((e) => e.end)
+  const etaLeft = d.status === 'out' && d.since && doneEps.length >= 2 ? st.avg - (now - d.since) : 0
+  const eta = d.status === 'out' && doneEps.length >= 2 && st.avg > 0
+    ? t.etaTitle(fmtDur(st.avg, lang), etaLeft > 0 ? fmtDur(etaLeft, lang) : '')
+    : ''
+
+  async function doWatch() {
+    const ok = await onWatch()
+    if (ok === false) say(t.watchDenied, 'var(--out)')
+  }
+
+  async function playDemo() {
+    if (demo) return
+    setDemo(true); setToast(null)
+    await ensureCell()
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const plan = isOut
+      ? [['restored', 0, t.demo4], ['restored', 2200, t.demo5]]
+      : [['out', 0, t.demo1], ['out', 2200, t.demo2], ['out', 2200, t.demo3], ['restored', 5000, t.demo4], ['restored', 2200, t.demo5]]
+    for (let i = 0; i < plan.length; i++) {
+      await wait(plan[i][1])
+      setCap(plan[i][2])
+      const { data, error } = await supabase.from('reports')
+        .insert({ cell: cell.cell, kind: plan[i][0], device_id: 'sim-' + crypto.randomUUID(), is_sim: true, near: true })
+        .select().single()
+      if (error) { say(error.message, 'var(--out)'); break }
+      add(data)
+      if (navigator.vibrate) navigator.vibrate(25)
+    }
+    await wait(3500)
+    setCap(''); setDemo(false)
+  }
+
   const big = 'w-full rounded-sm py-4 text-base font-medium transition active:scale-[.99]'
   const alt = 'w-full rounded-sm py-3 text-sm font-medium border border-line bg-surface'
   const small = 'flex-1 rounded-sm py-2.5 text-sm font-medium border border-line bg-surface'
@@ -725,6 +831,8 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
           <span className="text-lg font-medium">{label}</span>
         </div>
         <p className="text-sm text-ink2 mt-2">{sub}</p>
+        {eta && <p className="text-sm mt-3">{eta} <span className="text-xs text-ink2">{t.etaNote}</span></p>}
+        {cap && <p className="text-sm mt-3 border-s-2 ps-3 font-medium" style={{ borderColor: m.color }}>{cap}</p>}
         {d.status === 'unconfirmed' && <Bars n={Math.floor(d.score + 1e-9)} of={3} color={m.color} />}
         {d.status === 'out' && <Bars n={Math.min(3, d.confirms)} of={3} color={m.color} />}
         {d.status === 'restoring' && <Bars n={d.restores} of={2} color={META.ok.color} />}
@@ -737,6 +845,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
           <div className="border border-line bg-surface rounded-sm p-4 space-y-3">
             <p className="text-sm">{me ? t.farFrom(dist.toFixed(1)) : t.needLoc}</p>
             <button onClick={onLocate} className={alt}>{me ? t.goMe : t.enableLoc}</button>
+            <button onClick={() => setJudge(true)} className={alt}>{t.tryDemo}</button>
             <p className="text-xs text-ink2">{t.demoTip}</p>
           </div>
         ) : iOut ? (
@@ -761,6 +870,8 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
         )}
         {toast && <p className="rounded-sm p-3 text-sm border" style={{ borderColor: toast.color, color: toast.color }}>{toast.text}</p>}
         {last && <button onClick={undo} className="w-full rounded-sm py-2.5 text-sm font-medium border border-dashed border-line bg-surface">{t.undo}</button>}
+        <button onClick={doWatch} className={alt}>{watching ? t.watching : t.watch}</button>
+        {watching && <p className="text-xs text-ink2">{t.watchNote}</p>}
         <div className="flex gap-2 pt-1">
           <button onClick={share} className={small}>{t.share}</button>
           <button onClick={shareImage} disabled={imgBusy} className={small}>{imgBusy ? t.makingImg : t.shareImg}</button>
@@ -770,6 +881,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
 
       {judge && (
         <section className="border border-dashed border-line p-4 space-y-2 rounded-sm">
+          <button disabled={demo || busy} onClick={playDemo} className="w-full rounded-sm py-3 text-sm font-medium border border-line bg-surface">{demo ? t.playing : t.playDemo}</button>
           <p className="text-xs text-ink2">{t.simDesc}</p>
           <button disabled={busy} onClick={() => send(isOut ? 'restored' : 'out', true)} className="w-full rounded-sm py-3 text-sm font-medium bg-accent">
             {isOut ? t.simBack : t.simOut}

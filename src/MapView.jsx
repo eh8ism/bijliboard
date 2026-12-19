@@ -50,7 +50,7 @@ export default function MapView({ cells, info, selKey, me, focus, dark, onPick, 
           <CircleMarker
             key={c.cell + '-' + isSel + '-' + dark + '-' + st}
             center={[c.lat, c.lng]}
-            radius={isSel ? 12 : 9}
+            radius={isSel ? 12 : st === 'out' ? 12 : 9}
             bubblingMouseEvents={false}
             pathOptions={{ color: color, fillColor: color, fillOpacity: 0.9, weight: isSel ? 4 : 2, className: live ? 'pulse-dot' : '' }}
             eventHandlers={{ click: () => onSelect(c.cell) }}
