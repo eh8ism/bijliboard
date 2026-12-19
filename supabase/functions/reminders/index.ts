@@ -10,8 +10,68 @@ const FROM = Deno.env.get('MAIL_FROM') || 'BijliBoard <onboarding@resend.dev>'
 const MIN = 60000
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 
+const KIND = { repair: 'Transformer / repair work', loadshed: 'Load shedding', other: 'Power notice' }
+const pk = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+async function processNotices() {
+  const n = await db.from('notices').select('*').eq('mailed', false).eq('cancelled', false).gt('ends_at', new Date().toISOString()).limit(2)
+  let mails = 0, pushes = 0, done = 0
+  for (const x of (n.data || [])) {
+    const claim = await db.from('notices').update({ mailed: true }).eq('id', x.id).eq('mailed', false).select('id')
+    if (!claim.data || claim.data.length === 0) continue
+    done++
+    let q = db.from('subscribers').select('device_id,email,push,cell,city').limit(3000)
+    if (x.cells && x.cells.length) q = q.in('cell', x.cells)
+    else q = q.ilike('city', '%' + x.city + '%')
+    const s = (await q).data || []
+    const kindLabel = KIND[x.kind] || 'Power notice'
+    const area = x.area_label || x.city
+    const title = x.org + ': ' + kindLabel + ' in ' + area
+    const link = SITE + (x.cells && x.cells.length ? '/?c=' + encodeURIComponent(x.cells[0]) : '')
+    const body = String(x.message).slice(0, 160)
+    for (const r of s) {
+      if (!r.push) continue
+      try {
+        await webpush.sendNotification(r.push, JSON.stringify({ title: title, body: body, url: link, tag: 'bb-n-' + x.id }))
+        pushes++
+      } catch (e) {
+        if (e.statusCode === 404 || e.statusCode === 410) await db.from('subscribers').update({ push: null }).eq('device_id', r.device_id)
+      }
+    }
+    if (RESEND) {
+      const seen = new Set()
+      const html = '<div style="font-family:Arial,sans-serif;max-width:520px">'
+        + '<p style="color:#777;font-size:12px;margin:0">' + esc(x.org) + ' - notice posted via BijliBoard</p>'
+        + '<h2 style="margin:6px 0">' + esc(kindLabel) + '</h2>'
+        + '<p><b>Area:</b> ' + esc(area) + '<br><b>From:</b> ' + pk(x.starts_at) + '<br><b>Until:</b> ' + pk(x.ends_at) + '</p>'
+        + '<p>' + esc(x.message) + '</p>'
+        + '<p><a href="' + link + '">See the live status on BijliBoard</a></p>'
+        + '<p style="color:#777;font-size:12px">You get this because you asked BijliBoard for area alerts. The provider is verified by BijliBoard admins. This is not an official utility system.</p></div>'
+      for (const r of s) {
+        if (!r.email || seen.has(r.email) || seen.size >= 60) continue
+        seen.add(r.email)
+        try {
+          const m = await fetch('https://api.resend.com/emails', {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + RESEND, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ from: FROM, to: [r.email], subject: title, html: html }),
+          })
+          if (m.ok) mails++
+        } catch (e) {}
+        await sleep(600)
+      }
+    }
+  }
+  return { notices: done, pushes: pushes, mails: mails }
+}
+
 Deno.serve(async (req) => {
   if (req.headers.get('x-cron-key') !== Deno.env.get('CRON_KEY')) return new Response('forbidden', { status: 403 })
+  if (new URL(req.url).searchParams.get('notices') === '1') {
+    const o = await processNotices()
+    return new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } })
+  }
   const force = new URL(req.url).searchParams.get('force') === '1'
   const now = Date.now()
   const res0 = await db.from('reminders').select('*').eq('done', false).limit(200)

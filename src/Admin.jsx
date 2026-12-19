@@ -161,6 +161,7 @@ function Dash() {
       </div>
       {msg && <p className="mt-4 text-sm border border-line bg-surface p-3 rounded-sm">{msg}</p>}
 
+      <ProviderAdmin />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 mt-6">
         <div className={kpi}><div className={eyebrow}>All reports</div><div className="tabular font-display text-4xl mt-1">{counts.all}</div></div>
         <div className={kpi}><div className={eyebrow}>Real reports</div><div className="tabular font-display text-4xl mt-1">{counts.real}</div></div>
@@ -234,3 +235,242 @@ function Dash() {
 }
 
 export default Admin
+
+const ORGS = ['IESCO', 'K-Electric', 'LESCO', 'Other']
+const PCITIES = ['Islamabad', 'Rawalpindi', 'Karachi', 'Lahore']
+const KIND_LABEL = { repair: 'Transformer / repair work', loadshed: 'Load shedding', other: 'Other notice' }
+const pad2 = (n) => String(n).padStart(2, '0')
+const localIn = (d) => d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+const pkt2 = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+const durTxt = (a, b) => {
+  const m = Math.round((b - a) / 60000)
+  if (m < 60) return m + ' min'
+  const h = Math.floor(m / 60)
+  return h + 'h' + (m % 60 ? ' ' + (m % 60) + 'm' : '')
+}
+
+function ProviderAdmin() {
+  const [rows, setRows] = useState([])
+  const [msg, setMsg] = useState('')
+  async function load() {
+    const a = await supabase.from('providers').select('id,org,name,city,email,status,created_at').order('created_at', { ascending: false }).limit(50)
+    setRows(a.data || [])
+  }
+  useEffect(() => { load() }, [])
+  async function setStatus(id, status) {
+    const a = await supabase.from('providers').update({ status: status }).eq('id', id).select('id')
+    if (a.error || !a.data || a.data.length === 0) setMsg((a.error ? a.error.message : 'Not allowed.') + ' Run the v4 providers SQL first.')
+    else { setMsg(''); load() }
+  }
+  const pend = rows.filter((r) => r.status === 'pending').length
+  return (
+    <section className="mt-6 border-t border-line pt-4">
+      <div className={eyebrow}>Electricity providers ({pend} waiting for approval)</div>
+      {msg && <p className="mt-3 text-sm border border-line bg-surface p-3 rounded-sm">{msg}</p>}
+      {rows.length === 0 && <p className="text-sm text-ink2 mt-3">No registrations yet.</p>}
+      {rows.map((r) => (
+        <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 border-b border-line text-sm">
+          <span>{r.org} <span className="text-ink2">{r.name} / {r.city} / {r.email}</span></span>
+          <span className="flex items-center gap-3">
+            <span className="text-ink2">{r.status}</span>
+            {r.status !== 'approved' && <button onClick={() => setStatus(r.id, 'approved')} className="underline" style={{ color: 'var(--ok)' }}>Approve</button>}
+            {r.status === 'approved' && <button onClick={() => setStatus(r.id, 'suspended')} className="underline" style={{ color: 'var(--out)' }}>Suspend</button>}
+            {r.status === 'pending' && <button onClick={() => setStatus(r.id, 'rejected')} className="underline text-ink2">Reject</button>}
+          </span>
+        </div>
+      ))}
+    </section>
+  )
+}
+
+export function Provider() {
+  const [mode, setMode] = useState('login')
+  const [auth, setAuth] = useState(() => { try { return JSON.parse(sessionStorage.getItem('bb-prov') || 'null') } catch (e) { return null } })
+  const [f, setF] = useState({ org: 'IESCO', name: '', city: 'Islamabad', email: '', code: '' })
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!auth) return
+    supabase.rpc('provider_login', { p_email: auth.email, p_code: auth.code }).then(({ data }) => {
+      if (data) { const a = { email: auth.email, code: auth.code, info: data }; sessionStorage.setItem('bb-prov', JSON.stringify(a)); setAuth(a) }
+    })
+  }, [])
+
+  async function register(e) {
+    e.preventDefault(); setMsg('')
+    if (!f.name.trim() || f.email.indexOf('@') < 2 || f.code.length < 6) { setMsg('Fill every field. The passcode needs 6 or more characters.'); return }
+    setBusy(true)
+    const { error } = await supabase.rpc('register_provider', { p_org: f.org, p_name: f.name.trim(), p_city: f.city, p_email: f.email.trim().toLowerCase(), p_code: f.code })
+    setBusy(false)
+    if (error) setMsg(error.message)
+    else setMsg('Submitted. BijliBoard will verify your organisation. After approval, sign in here and post notices.')
+  }
+  async function login(e) {
+    e.preventDefault(); setMsg(''); setBusy(true)
+    const em = f.email.trim().toLowerCase()
+    const { data, error } = await supabase.rpc('provider_login', { p_email: em, p_code: f.code })
+    setBusy(false)
+    if (error || !data) { setMsg('Wrong email or passcode.'); return }
+    const a = { email: em, code: f.code, info: data }
+    sessionStorage.setItem('bb-prov', JSON.stringify(a))
+    setAuth(a)
+  }
+  function logout() { sessionStorage.removeItem('bb-prov'); setAuth(null); setMsg('') }
+
+  let body
+  if (!auth) {
+    body = (
+      <div className="space-y-4">
+        <p className={eyebrow}>For electricity companies</p>
+        <h2 className="font-display text-3xl">{mode === 'login' ? 'Provider sign in' : 'Register your company'}</h2>
+        <p className="text-sm text-ink2">Pilot for Islamabad and Rawalpindi. Registered and approved companies can post transformer repairs, load shedding times and other notices. People in the area get them on the map, by email and as phone alerts.</p>
+        <form onSubmit={mode === 'login' ? login : register} className="space-y-3">
+          {mode === 'register' && (
+            <>
+              <select className={field} value={f.org} onChange={(e) => setF({ ...f, org: e.target.value })}>{ORGS.map((o) => <option key={o}>{o}</option>)}</select>
+              <input className={field} placeholder="Office or contact name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
+              <select className={field} value={f.city} onChange={(e) => setF({ ...f, city: e.target.value })}>{PCITIES.map((o) => <option key={o}>{o}</option>)}</select>
+            </>
+          )}
+          <input className={field} type="email" placeholder="Official email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <input className={field} type="password" placeholder="Passcode (6+ characters)" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} />
+          <button className={primary} type="submit" disabled={busy}>{busy ? 'Please wait...' : mode === 'login' ? 'Sign in' : 'Send for approval'}</button>
+        </form>
+        {msg && <p className="text-sm border border-line bg-surface p-3 rounded-sm">{msg}</p>}
+        <button className="text-sm underline text-ink2" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setMsg('') }}>
+          {mode === 'login' ? 'New here? Register your company' : 'Already registered? Sign in'}
+        </button>
+      </div>
+    )
+  } else if (auth.info.status !== 'approved') {
+    body = (
+      <div className="space-y-3">
+        <h2 className="font-display text-3xl">Waiting for approval</h2>
+        <p className="text-sm text-ink2">{auth.info.org} ({auth.info.city}) is registered with status: {auth.info.status}. BijliBoard admins verify every provider before notices go public.</p>
+      </div>
+    )
+  } else body = <PostForm auth={auth} />
+
+  return (
+    <div className="h-full overflow-y-auto bg-bg text-ink">
+      <header className="flex items-center justify-between px-5 h-14 border-b border-line bg-bg sticky top-0 z-10">
+        <h1 className="font-display text-2xl">Bijli<span className="text-ink2">Board</span> <span className="text-ink2 text-base">providers</span></h1>
+        <div className="flex gap-2">
+          <a href="/" className={btn}>Back to the map</a>
+          {auth && <button className={btn} onClick={logout}>Sign out</button>}
+        </div>
+      </header>
+      <div className="max-w-xl mx-auto px-5 pt-8 pb-16">{body}</div>
+    </div>
+  )
+}
+
+function PostForm({ auth }) {
+  const info = auth.info
+  const [cells, setCells] = useState([])
+  const [mine, setMine] = useState([])
+  const [kind, setKind] = useState('repair')
+  const [wide, setWide] = useState(true)
+  const [pick, setPick] = useState([])
+  const [areaTxt, setAreaTxt] = useState('')
+  const [start, setStart] = useState(localIn(new Date()))
+  const [end, setEnd] = useState(localIn(new Date(Date.now() + 2 * 3600e3)))
+  const [text, setText] = useState('')
+  const [edited, setEdited] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function loadMine() {
+    const a = await supabase.from('notices').select('*').eq('provider_id', info.id).order('created_at', { ascending: false }).limit(8)
+    setMine(a.data || [])
+  }
+  useEffect(() => {
+    supabase.from('cells').select('*').ilike('city', '%' + info.city + '%').order('name').limit(500).then((r) => setCells(r.data || []))
+    loadMine()
+  }, [])
+
+  const autoLabel = wide ? info.city + ' (all areas)' : cells.filter((c) => pick.indexOf(c.cell) >= 0).map((c) => c.name).join(', ')
+  const label = areaTxt.trim() || autoLabel || info.city
+  const a0 = new Date(start), b0 = new Date(end)
+  const valid = !isNaN(a0) && !isNaN(b0) && b0 > a0
+  const autoText = () => {
+    if (!valid) return ''
+    const s = pkt2(a0), e2 = pkt2(b0), d = durTxt(a0, b0)
+    if (kind === 'repair') return 'A transformer fault / repair work is affecting ' + label + '. Our team is working on it. Expected restoration: ' + e2 + ' (about ' + d + '). We sincerely apologise for the inconvenience.'
+    if (kind === 'loadshed') return 'Scheduled load shedding in ' + label + ' from ' + s + ' to ' + e2 + ' (' + d + '). We apologise for the inconvenience.'
+    return 'Notice for ' + label + ' from ' + s + ' to ' + e2 + '. We apologise for the inconvenience.'
+  }
+  useEffect(() => { if (!edited) setText(autoText()) }, [kind, start, end, wide, pick, areaTxt, cells])
+
+  async function post(e) {
+    e.preventDefault(); setMsg('')
+    if (!valid) { setMsg('The end time must be after the start time.'); return }
+    if (!wide && pick.length === 0) { setMsg('Pick at least one area, or choose the whole city.'); return }
+    if (text.trim().length < 10) { setMsg('Write a message of at least 10 characters.'); return }
+    setBusy(true)
+    const { error } = await supabase.rpc('post_notice', {
+      p_email: auth.email, p_code: auth.code, p_kind: kind, p_cells: wide ? [] : pick,
+      p_area: label, p_message: text.trim(), p_start: a0.toISOString(), p_end: b0.toISOString(),
+    })
+    setBusy(false)
+    if (error) { setMsg(error.message); return }
+    setMsg('Published. People in this area see it now. Emails and phone alerts go out within about a minute.')
+    setEdited(false)
+    loadMine()
+  }
+  async function cancel(id) {
+    await supabase.rpc('cancel_notice', { p_email: auth.email, p_code: auth.code, p_id: id })
+    loadMine()
+  }
+  const toggle = (k) => setPick((p) => (p.indexOf(k) >= 0 ? p.filter((x) => x !== k) : p.concat([k])))
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <p className={eyebrow}>{info.org} / {info.city}</p>
+        <h2 className="font-display text-3xl mt-1">Post a notice</h2>
+      </div>
+      <form onSubmit={post} className="space-y-3">
+        <select className={field} value={kind} onChange={(e) => setKind(e.target.value)}>
+          {Object.keys(KIND_LABEL).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        </select>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={wide} onChange={(e) => setWide(e.target.checked)} /> Whole city ({info.city})</label>
+        {!wide && (
+          <div className="max-h-48 overflow-y-auto border border-line bg-surface rounded-sm p-3 space-y-1.5">
+            {cells.length === 0 && <p className="text-xs text-ink2">No areas found for this city yet.</p>}
+            {cells.map((c) => (
+              <label key={c.cell} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={pick.indexOf(c.cell) >= 0} onChange={() => toggle(c.cell)} /> {c.name}</label>
+            ))}
+          </div>
+        )}
+        <input className={field} placeholder="Area names shown to the public (optional)" value={areaTxt} onChange={(e) => setAreaTxt(e.target.value)} />
+        <div className="grid grid-cols-2 gap-2">
+          <label className="text-xs text-ink2">Starts<input type="datetime-local" className={field} value={start} onChange={(e) => setStart(e.target.value)} /></label>
+          <label className="text-xs text-ink2">Expected end<input type="datetime-local" className={field} value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        </div>
+        <textarea className={field} rows={5} value={text} onChange={(e) => { setText(e.target.value); setEdited(true) }} />
+        <button type="button" className="text-xs underline text-ink2" onClick={() => { setEdited(false); setText(autoText()) }}>Reset to the template message</button>
+        <button className={primary} type="submit" disabled={busy}>{busy ? 'Publishing...' : 'Publish notice and alert people'}</button>
+      </form>
+      {msg && <p className="text-sm border border-line bg-surface p-3 rounded-sm">{msg}</p>}
+      <div>
+        <div className={eyebrow}>Your recent notices</div>
+        {mine.length === 0 && <p className="text-sm text-ink2 mt-3">Nothing posted yet.</p>}
+        {mine.map((n) => {
+          const live = !n.cancelled && new Date(n.ends_at) > new Date()
+          return (
+            <div key={n.id} className="py-3 border-b border-line text-sm">
+              <div className="flex justify-between gap-3">
+                <span className="font-medium">{KIND_LABEL[n.kind]} / {n.area_label}</span>
+                <span className="text-ink2 shrink-0">{n.cancelled ? 'cancelled' : live ? 'live' : 'ended'}</span>
+              </div>
+              <p className="text-xs text-ink2 mt-1">{pkt2(n.starts_at)} to {pkt2(n.ends_at)}</p>
+              {live && <button onClick={() => cancel(n.id)} className="text-xs underline mt-1" style={{ color: 'var(--out)' }}>Cancel this notice</button>}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

@@ -19,6 +19,25 @@ const sha = async (s) => {
 }
 
 const epsOf = (d) => (d.ongoing ? [...d.episodes, d.ongoing] : d.episodes)
+const VAPIDK = import.meta.env.VITE_VAPID_PUBLIC_KEY
+const b64u = (s) => {
+  const raw = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(raw.split('').map((c) => c.charCodeAt(0)))
+}
+const pkt = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+const N = {
+  gAlertsTitle: 'Get official alerts (optional)',
+  gAlertsBody: 'Electricity companies like IESCO and K-Electric can post transformer repairs and load shedding times. Leave your email to hear about them for your area. Location is still needed.',
+  gMail: 'Email (optional)',
+  gPush: 'Also send alerts to this phone',
+  badMail: 'That email does not look right.',
+  noticeTitle: 'Official notices',
+  verified: '(verified provider)',
+  noticeNote: 'Posted by electricity companies registered and approved on BijliBoard. Community reports are separate.',
+  stripLabel: 'Official notice',
+  kinds: { repair: 'Transformer / repair', loadshed: 'Load shedding', other: 'Notice' },
+  forProviders: 'Electricity company? Post notices here',
+}
 const sc = (n) => Number(n.toFixed(1))
 const km = (a, b, c, d) => {
   const p = Math.PI / 180, x = (c - a) * p, y = (d - b) * p
@@ -302,6 +321,10 @@ export default function App() {
   const [tick, setTick] = useState(0)
   const [judge, setJudge] = useState(false)
   const [demoNote, setDemoNote] = useState(false)
+  const [notices, setNotices] = useState([])
+  const [gMail, setGMail] = useState(localStorage.getItem('bb-mail') || '')
+  const [gPush, setGPush] = useState(true)
+  const [gErr, setGErr] = useState('')
   const [myId, setMyId] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
   const [installEvt, setInstallEvt] = useState(null)
@@ -370,7 +393,7 @@ export default function App() {
     setGeo('wait')
     navigator.geolocation.getCurrentPosition((p) => {
       const m = { lat: p.coords.latitude, lng: p.coords.longitude }
-      setMe(m); setGeo('ok'); setGate(false)
+      setMe(m); setGeo('ok'); setGate(false); saveSub(m)
       if (force || !linkKey.current) {
         selectKey(cellOf(m.lat, m.lng), false)
         setFocus({ lat: m.lat, lng: m.lng, z: 15, n: Date.now() })
@@ -427,6 +450,43 @@ export default function App() {
     return () => clearTimeout(h)
   }, [selKey, cells])
 
+  useEffect(() => {
+    const load = () => supabase.from('notices').select('*').eq('cancelled', false).gt('ends_at', new Date().toISOString()).order('starts_at').limit(100).then(({ data }) => setNotices(data || []))
+    load()
+    const ch = supabase.channel('notices-live').on('postgres_changes', { event: '*', schema: 'public', table: 'notices' }, () => load()).subscribe()
+    const iv = setInterval(load, 120000)
+    return () => { supabase.removeChannel(ch); clearInterval(iv) }
+  }, [])
+
+  const saveSub = async (m) => {
+    try {
+      const em = (localStorage.getItem('bb-mail') || '').trim()
+      let push = null
+      if (localStorage.getItem('bb-pushok') === '1' && VAPIDK && 'serviceWorker' in navigator && 'PushManager' in window && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 6000))])
+        if (reg) {
+          const s = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(VAPIDK) }))
+          push = s.toJSON()
+        }
+      }
+      if (!em && !push) return
+      const g = await geocode(m.lat, m.lng)
+      await supabase.rpc('save_subscriber', { p_device: await sha(secret()), p_email: em || null, p_cell: cellOf(m.lat, m.lng), p_city: g ? g.city : '', p_push: push })
+    } catch (e) {}
+  }
+
+  const allowGate = async () => {
+    const em = gMail.trim()
+    if (em && (em.indexOf('@') < 2 || em.length > 200)) { setGErr(N.badMail); return }
+    setGErr('')
+    localStorage.setItem('bb-mail', em)
+    localStorage.setItem('bb-pushok', gPush && VAPIDK ? '1' : '0')
+    if (gPush && VAPIDK && typeof Notification !== 'undefined' && Notification.permission === 'default') {
+      try { await Notification.requestPermission() } catch (e) {}
+    }
+    askLoc(true)
+  }
+
   const cellList = useMemo(() => Object.values(cells).map((c) => Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng) })), [cells])
 
   const selCell = useMemo(() => {
@@ -472,6 +532,11 @@ export default function App() {
   }, [reports, now])
 
   const outCount = Object.values(info).filter((i) => i.status === 'out').length
+  const noticesHere = notices.filter((n) => {
+    if (n.cells && n.cells.length) return n.cells.indexOf(selKey) >= 0
+    const c = ((selCell && selCell.city) || '').toLowerCase(), nc = (n.city || '').toLowerCase()
+    return !!c && !!nc && (c.indexOf(nc) >= 0 || nc.indexOf(c) >= 0)
+  })
   const goOut = () => {
     const o = cellList.find((c) => info[c.cell] && info[c.cell].status === 'out')
     if (o) { selectKey(o.cell, true); toTop() }
@@ -548,13 +613,20 @@ export default function App() {
   return (
     <div className="h-full flex flex-col">
       {gate && (
-        <div className="fixed inset-0 z-[3000] bg-bg flex items-center justify-center p-6">
-          <div className="max-w-md w-full">
+        <div className="fixed inset-0 z-[3000] bg-bg overflow-y-auto flex p-6">
+          <div className="max-w-md w-full m-auto">
             <p className={eyebrow}>BijliBoard</p>
             <h2 className="font-display text-4xl leading-tight mt-2">{t.gateTitle}</h2>
             <p className="text-sm text-ink2 mt-4">{t.gateBody}</p>
             {geo === 'denied' && <p className="text-sm mt-4" style={{ color: 'var(--out)' }}>{t.gateBlocked}</p>}
-            <button onClick={() => askLoc(true)} disabled={geo === 'wait'} className="w-full mt-6 rounded-sm py-4 text-base font-medium bg-accent">
+            <div className="mt-5 border-t border-line pt-4 space-y-2">
+              <p className="text-sm font-medium">{N.gAlertsTitle}</p>
+              <p className="text-xs text-ink2">{N.gAlertsBody}</p>
+              <input type="email" dir="ltr" value={gMail} onChange={(e) => setGMail(e.target.value)} placeholder={N.gMail} className="w-full border border-line bg-surface p-2.5 text-sm text-ink rounded-sm" />
+              {VAPIDK && <label className="flex items-center gap-2 text-xs text-ink2"><input type="checkbox" checked={gPush} onChange={(e) => setGPush(e.target.checked)} /> {N.gPush}</label>}
+              {gErr && <p className="text-xs" style={{ color: 'var(--out)' }}>{gErr}</p>}
+            </div>
+            <button onClick={allowGate} disabled={geo === 'wait'} className="w-full mt-6 rounded-sm py-4 text-base font-medium bg-accent">
               {geo === 'wait' ? t.gateWait : t.gateAllow}
             </button>
             <button onClick={startDemo} className="w-full mt-3 rounded-sm py-4 text-base font-medium border border-line bg-surface text-ink">{t.dmGate}</button>
@@ -592,6 +664,13 @@ export default function App() {
         </div>
       </header>
 
+      {noticesHere.length > 0 && view !== 'stats' && (
+        <div className="shrink-0 flex items-center gap-3 px-4 py-1.5 text-xs border-b border-line bg-bg2">
+          <span className="font-medium shrink-0" style={{ color: 'var(--verify)' }}>{N.stripLabel}</span>
+          <span className="truncate">{noticesHere[0].org + ': ' + (N.kinds[noticesHere[0].kind] || N.kinds.other) + ' / ' + (noticesHere[0].area_label || noticesHere[0].city) + ' / until ' + pkt(noticesHere[0].ends_at)}</span>
+          {noticesHere.length > 1 && <span className="text-ink2 shrink-0">{'+' + (noticesHere.length - 1)}</span>}
+        </div>
+      )}
       {judge && view !== 'stats' && (
         <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-1.5 text-xs border-b border-line bg-bg2">
           <span>{t.demoBanner}</span>
@@ -605,7 +684,7 @@ export default function App() {
           {selCell && info[selKey] && (
             <Panel cell={selCell} d={info[selKey]} cellList={cellList} info={info} me={me} geo={geo} now={now} judge={judge} setJudge={setJudge}
               onSelect={(k) => { selectKey(k, true); toTop() }} onLocate={() => askLoc(true)} ensureCell={ensureCell}
-              add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} watching={watch.indexOf(selKey) >= 0} onWatch={toggleWatch} />
+              add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} watching={watch.indexOf(selKey) >= 0} onWatch={toggleWatch} notices={noticesHere} />
           )}
           <div className="relative order-1 lg:order-2 h-[46vh] lg:h-auto lg:flex-1 shrink-0">
             <MapView cells={cellList} info={info} selKey={selKey} me={me} focus={focus} dark={dark}
@@ -693,7 +772,7 @@ function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
   )
 }
 
-function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelect, onLocate, ensureCell, add, remove, ranking, t, lang, toTop, labelOf, reports, myId, watching, onWatch }) {
+function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelect, onLocate, ensureCell, add, remove, ranking, t, lang, toTop, labelOf, reports, myId, watching, onWatch, notices }) {
   const [toast, setToast] = useState(null)
   const [busy, setBusy] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
@@ -921,6 +1000,21 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
         {d.ongoing && d.ongoing.sim > 0 && <p className="text-xs mt-3" style={{ color: 'var(--verify)' }}>{t.simIncl(d.ongoing.sim)}</p>}
       </section>
 
+      {notices && notices.length > 0 && (
+        <section className="space-y-3">
+          <p className={eyebrow}>{N.noticeTitle}</p>
+          {notices.slice(0, 4).map((n) => (
+            <div key={n.id} className="border border-line bg-surface rounded-sm p-4 space-y-1.5" style={{ borderInlineStartStyle: 'solid', borderInlineStartWidth: 3, borderInlineStartColor: 'var(--verify)' }}>
+              <p className="text-xs text-ink2">{n.org + ' ' + N.verified + ' / ' + (N.kinds[n.kind] || N.kinds.other)}</p>
+              <p className="text-sm font-medium">{n.area_label || n.city}</p>
+              <p className="text-sm">{n.message}</p>
+              <p className="text-xs text-ink2">{pkt(n.starts_at) + ' to ' + pkt(n.ends_at)}</p>
+            </div>
+          ))}
+          <p className="text-xs text-ink2">{N.noticeNote}</p>
+        </section>
+      )}
+
       <section className="space-y-2">
         <p className={eyebrow}>{t.step2}</p>
         {!canReport ? (
@@ -1054,6 +1148,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
       <div className="space-y-2 pb-2">
         <button onClick={() => setJudge(!judge)} className="text-xs underline text-ink2">{judge ? t.demoOn : t.demoOff}</button>
         <p className="text-xs text-ink2">{t.footer}</p>
+        <a href="#provider" className="text-xs underline text-ink2 block">{N.forProviders}</a>
       </div>
     </aside>
   )

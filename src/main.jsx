@@ -3,7 +3,7 @@ import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
-import Admin from './Admin.jsx'
+import Admin, { Provider } from './Admin.jsx'
 
 function Root() {
   const [h, setH] = useState(location.hash)
@@ -12,7 +12,7 @@ function Root() {
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
   }, [])
-  return h === '#admin' ? <Admin /> : <App />
+  return h === '#admin' ? <Admin /> : h === '#provider' ? <Provider /> : <App />
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
