@@ -70,3 +70,8 @@ The location check stops remote pranks, but it is a deterrent, not proof: GPS ca
 - "Kab aaye gi?": when an area is out and has at least 2 finished past outages, BijliBoard shows how long past outages there lasted and when power is often back. It is an estimate from community reports, not a promise.
 - Alerts: "Alert me when this area changes" sends a browser notification when the area turns red or comes back. It works while BijliBoard is open in a tab. There is no push server and no account.
 - Demo player: a 20-second scripted replay shows the whole mechanism on any area using labelled simulated neighbours.
+
+## Reminders
+- If you report light gone and forget to tap "Light is back", you can ask for a reminder. After about 30 minutes still marked as out, BijliBoard sends a push notification (and an email, if you gave one) with a one-tap link. At most 3 reminders, then it stops.
+- Push uses Web Push (VAPID) and a Supabase Edge Function on a 5-minute schedule. No account is needed. On iPhone, push works only after "Add to Home Screen".
+- Demo mode (for judges) is on the first screen: dummy data only, labelled. Real use needs real devices, real reports and location.

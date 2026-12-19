@@ -80,3 +80,7 @@ html[data-theme="dark"] .leaflet-tile-pane { filter: grayscale(1) invert(1) cont
 .leaflet-control-zoom a { background: var(--surface); color: var(--text); border-color: var(--border); }
 .leaflet-control-attribution { background: var(--surface) !important; color: var(--text2) !important; }
 .leaflet-tooltip { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 3px; box-shadow: none; }
+
+/* bb6-accent-fix: text on accent buttons had the same colour as the button */
+.bg-accent { color: var(--bg); }
+

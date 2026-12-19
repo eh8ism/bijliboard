@@ -92,6 +92,16 @@ const T = {
     footer: 'Only the 1 km square is saved, never your exact location. Community-reported, not official utility data. Demo history and demo-mode reports are simulated and labeled.',
     install: 'Install', offline: 'You are offline. Showing the last loaded data.', quiet: 'No reports in the last 24 hours. Be the first.',
     todayN: (n) => 'Today: ' + n,
+    dmGate: 'Demo mode (for judges)', dmGateNote: 'Real use needs your location and real neighbours. Demo mode only shows dummy data.',
+    dmTitle: 'Demo mode, for judges',
+    dmBody1: 'Everything you see and tap here is dummy data. Demo reports are marked simulated and never count as real outages.',
+    dmBody2: 'Real BijliBoard needs real phones, real reports from neighbours, and your location, because only people within about 1 km of a street can report for it.',
+    dmOk: 'Got it, show me the demo',
+    dmBanner: 'Demo mode: dummy data for judges. Real use needs real devices, real reports and location.', dmExit: 'Exit',
+    remindTitle: 'Forget to tap "Light is back"?', remindBody: 'If you are still marked as out after about 30 minutes, we will remind you with a one-tap link.',
+    remindEmail: 'Email (optional)', remindBtn: 'Remind me', remindOn: 'Reminder is on. We will nudge you if you forget.',
+    noPush: 'Notifications are blocked or not supported here. Add an email instead, or allow notifications in your browser.', badEmail: 'That email does not look right.',
+    backPrompt: 'Is your power back? Tap the green button to tell your neighbours.',
     tryDemo: 'Try demo mode (for judges)', gateDemo: 'Try the demo (judges)',
     demoBanner: 'Demo mode: your reports are marked simulated and can be sent from anywhere.', demoExit: 'Exit',
     playDemo: 'Play 20-second demo', playing: 'Playing demo...',
@@ -167,6 +177,16 @@ const T = {
     footer: 'صرف 1 کلومیٹر کا خانہ محفوظ ہوتا ہے، آپ کی اصل لوکیشن نہیں۔ یہ عوامی رپورٹس پر مبنی ہے، سرکاری ڈیٹا نہیں۔ ڈیمو ہسٹری اور ڈیمو موڈ کی رپورٹس نمونہ ہیں اور ان پر لیبل لگا ہے۔',
     install: 'انسٹال', offline: 'آپ آف لائن ہیں۔ آخری لوڈ شدہ ڈیٹا دکھایا جا رہا ہے۔', quiet: 'پچھلے 24 گھنٹوں میں کوئی رپورٹ نہیں۔ پہلے آپ بنیں۔',
     todayN: (n) => 'آج: ' + n,
+    dmGate: 'ڈیمو موڈ (ججز کے لیے)', dmGateNote: 'اصل استعمال کے لیے آپ کی لوکیشن اور اصل پڑوسی چاہئیں۔ ڈیمو موڈ صرف نمونہ ڈیٹا دکھاتا ہے۔',
+    dmTitle: 'ڈیمو موڈ، ججز کے لیے',
+    dmBody1: 'یہاں جو کچھ نظر آتا ہے اور جو آپ دباتے ہیں وہ سب نمونہ ڈیٹا ہے۔ ڈیمو رپورٹس پر "نمونہ" کا لیبل ہوتا ہے اور وہ اصل بندش میں شمار نہیں ہوتیں۔',
+    dmBody2: 'اصل بجلی بورڈ کے لیے اصل فون، پڑوسیوں کی اصل رپورٹس اور آپ کی لوکیشن ضروری ہے، کیونکہ کسی گلی کی رپورٹ صرف تقریباً 1 کلومیٹر کے اندر موجود لوگ دے سکتے ہیں۔',
+    dmOk: 'سمجھ گیا، ڈیمو دکھائیں',
+    dmBanner: 'ڈیمو موڈ: ججز کے لیے نمونہ ڈیٹا۔ اصل استعمال کے لیے اصل ڈیوائسز، اصل رپورٹس اور لوکیشن چاہیے۔', dmExit: 'بند کریں',
+    remindTitle: 'کہیں "بجلی آ گئی" دبانا بھول تو نہیں گئے؟', remindBody: 'اگر تقریباً 30 منٹ بعد بھی آپ بند شمار ہوں تو ہم ایک ٹیپ والے لنک کے ساتھ یاد دلائیں گے۔',
+    remindEmail: 'ای میل (اختیاری)', remindBtn: 'مجھے یاد دلائیں', remindOn: 'یاد دہانی آن ہے۔ بھول جائیں تو ہم بتا دیں گے۔',
+    noPush: 'نوٹیفکیشنز بلاک ہیں یا یہاں سپورٹ نہیں۔ ای میل لکھیں، یا براؤزر میں نوٹیفکیشنز کی اجازت دیں۔', badEmail: 'یہ ای میل درست نہیں لگ رہی۔',
+    backPrompt: 'کیا بجلی آ گئی؟ پڑوسیوں کو بتانے کے لیے سبز بٹن دبائیں۔',
     tryDemo: 'ڈیمو موڈ آزمائیں (ججز کے لیے)', gateDemo: 'ڈیمو آزمائیں (ججز)',
     demoBanner: 'ڈیمو موڈ: آپ کی رپورٹس نمونہ شمار ہوتی ہیں اور کہیں سے بھی بھیجی جا سکتی ہیں۔', demoExit: 'بند کریں',
     playDemo: '20 سیکنڈ کا ڈیمو چلائیں', playing: 'ڈیمو چل رہا ہے...',
@@ -281,6 +301,7 @@ export default function App() {
   const [now, setNow] = useState(Date.now())
   const [tick, setTick] = useState(0)
   const [judge, setJudge] = useState(false)
+  const [demoNote, setDemoNote] = useState(false)
   const [myId, setMyId] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
   const [installEvt, setInstallEvt] = useState(null)
@@ -456,6 +477,11 @@ export default function App() {
     if (o) { selectKey(o.cell, true); toTop() }
   }
   const labelOf = (k) => (t.labels ? t.labels[k] : META[k].label)
+  const startDemo = () => {
+    setJudge(true); setGate(false); setDemoNote(true)
+    const c = cellList.find((x) => x.name === 'Attock City') || cellList[0]
+    if (c) { selectKey(c.cell, true); toTop() }
+  }
   const [watch, setWatch] = useState(() => { try { return JSON.parse(localStorage.getItem('bb-watch') || '[]') } catch (e) { return [] } })
   const prevSt = useRef({})
   const notify = async (title, body) => {
@@ -531,13 +557,25 @@ export default function App() {
             <button onClick={() => askLoc(true)} disabled={geo === 'wait'} className="w-full mt-6 rounded-sm py-4 text-base font-medium bg-accent">
               {geo === 'wait' ? t.gateWait : t.gateAllow}
             </button>
-            <button onClick={demoGo} className="w-full mt-3 rounded-sm py-3 text-sm font-medium border border-line bg-surface">{t.gateDemo}</button>
+            <button onClick={startDemo} className="w-full mt-3 rounded-sm py-4 text-base font-medium border border-line bg-surface text-ink">{t.dmGate}</button>
+            <p className="text-xs text-ink2 mt-2">{t.dmGateNote}</p>
             <button onClick={() => setGate(false)} className="w-full mt-3 py-2 text-sm text-ink2 underline">{t.gateSkip}</button>
             <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')} className="mt-6 text-xs text-ink2">{t.lang}</button>
           </div>
         </div>
       )}
 
+      {demoNote && (
+        <div className="fixed inset-0 z-[3500] bg-bg/90 flex items-center justify-center p-6">
+          <div className="max-w-md w-full border border-line bg-surface p-6 rounded-sm">
+            <p className={eyebrow}>BijliBoard</p>
+            <h2 className="font-display text-3xl leading-tight mt-2">{t.dmTitle}</h2>
+            <p className="text-sm mt-4">{t.dmBody1}</p>
+            <p className="text-sm text-ink2 mt-3">{t.dmBody2}</p>
+            <button onClick={() => setDemoNote(false)} className="w-full mt-6 rounded-sm py-3 text-base font-medium bg-accent">{t.dmOk}</button>
+          </div>
+        </div>
+      )}
       <header className="flex items-center justify-between gap-3 px-4 h-14 border-b border-line bg-bg shrink-0">
         <div className="flex items-baseline gap-3 min-w-0">
           <h1 className="font-display text-2xl whitespace-nowrap">
@@ -794,6 +832,49 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
     setCap(''); setDemo(false)
   }
 
+  const VAPID = import.meta.env.VITE_VAPID_PUBLIC_KEY
+  const MAILON = !!import.meta.env.VITE_EMAIL_REMINDERS
+  const [mail, setMail] = useState('')
+  const [remBusy, setRemBusy] = useState(false)
+  const [, setRemTick] = useState(0)
+  const remOn = (() => { try { return JSON.parse(localStorage.getItem('bb-rem') || '[]').indexOf(cell.cell) >= 0 } catch (e) { return false } })()
+  const askBack = iOut && new URLSearchParams(location.search).get('back') === '1'
+  const showRemind = !!VAPID && iOut && !judge
+
+  const b64 = (s) => {
+    const raw = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
+    return Uint8Array.from(raw.split('').map((c) => c.charCodeAt(0)))
+  }
+
+  async function remind() {
+    if (remBusy) return
+    setRemBusy(true)
+    const addr = mail.trim()
+    if (addr && (addr.indexOf('@') < 2 || addr.length > 200)) { setRemBusy(false); say(t.badEmail, 'var(--out)'); return }
+    let sub = null
+    try {
+      if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) {
+        const perm = await Notification.requestPermission()
+        if (perm === 'granted') {
+          const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(() => r(null), 6000))])
+          if (reg) sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(VAPID) }))
+        }
+      }
+    } catch (e) {}
+    if (!sub && !addr) { setRemBusy(false); say(t.noPush, 'var(--out)'); return }
+    const row = { device_id: await sha(secret()), cell: cell.cell, area_name: title, push: sub ? sub.toJSON() : null, email: addr || null }
+    const { error } = await supabase.from('reminders').insert(row)
+    setRemBusy(false)
+    if (error && error.code !== '23505') { say(error.message, 'var(--out)'); return }
+    try {
+      const l = JSON.parse(localStorage.getItem('bb-rem') || '[]')
+      l.push(cell.cell)
+      localStorage.setItem('bb-rem', JSON.stringify(l))
+    } catch (e) {}
+    setRemTick((x) => x + 1)
+    say(t.remindOn)
+  }
+
   const big = 'w-full rounded-sm py-4 text-base font-medium transition active:scale-[.99]'
   const alt = 'w-full rounded-sm py-3 text-sm font-medium border border-line bg-surface'
   const small = 'flex-1 rounded-sm py-2.5 text-sm font-medium border border-line bg-surface'
@@ -831,6 +912,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
           <span className="text-lg font-medium">{label}</span>
         </div>
         <p className="text-sm text-ink2 mt-2">{sub}</p>
+        {askBack && <p className="text-sm mt-3 border-s-2 ps-3 font-medium" style={{ borderColor: 'var(--ok)' }}>{t.backPrompt}</p>}
         {eta && <p className="text-sm mt-3">{eta} <span className="text-xs text-ink2">{t.etaNote}</span></p>}
         {cap && <p className="text-sm mt-3 border-s-2 ps-3 font-medium" style={{ borderColor: m.color }}>{cap}</p>}
         {d.status === 'unconfirmed' && <Bars n={Math.floor(d.score + 1e-9)} of={3} color={m.color} />}
@@ -869,6 +951,18 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
           </>
         )}
         {toast && <p className="rounded-sm p-3 text-sm border" style={{ borderColor: toast.color, color: toast.color }}>{toast.text}</p>}
+        {showRemind && (
+          <div className="border border-line bg-surface rounded-sm p-4 space-y-3">
+            <p className="text-sm font-medium">{t.remindTitle}</p>
+            <p className="text-xs text-ink2">{t.remindBody}</p>
+            {remOn ? <p className="text-sm" style={{ color: 'var(--ok)' }}>{t.remindOn}</p> : (
+              <>
+                {MAILON && <input type="email" dir="ltr" value={mail} onChange={(e) => setMail(e.target.value)} placeholder={t.remindEmail} className="w-full border border-line bg-bg p-2.5 text-sm text-ink rounded-sm" />}
+                <button disabled={remBusy} onClick={remind} className="w-full rounded-sm py-2.5 text-sm font-medium bg-accent">{remBusy ? t.makingImg : t.remindBtn}</button>
+              </>
+            )}
+          </div>
+        )}
         {last && <button onClick={undo} className="w-full rounded-sm py-2.5 text-sm font-medium border border-dashed border-line bg-surface">{t.undo}</button>}
         <button onClick={doWatch} className={alt}>{watching ? t.watching : t.watch}</button>
         {watching && <p className="text-xs text-ink2">{t.watchNote}</p>}
