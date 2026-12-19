@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
 import { analyse, stats, fmtDur, fmtHour, fmtAgo, META } from './lib/status'
 import MapView from './MapView'
 
-const NEAR_KM = 5
 const UNDO_MS = 120000
+const REPORT_KM = 1.2
+const AROUND_KM = 25
 const OUTISH = ['out', 'restoring', 'fading']
 
 const secret = () => {
@@ -17,53 +18,67 @@ const sha = async (s) => {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
-let posCache = null
-const getPos = () => new Promise((res) => {
-  if (posCache && Date.now() - posCache.t < 3e5) return res(posCache)
-  if (!navigator.geolocation) return res(null)
-  navigator.geolocation.getCurrentPosition(
-    (p) => { posCache = { lat: p.coords.latitude, lng: p.coords.longitude, t: Date.now() }; res(posCache) },
-    () => res(null),
-    { timeout: 4000, maximumAge: 300000 },
-  )
-})
-
 const epsOf = (d) => (d.ongoing ? [...d.episodes, d.ongoing] : d.episodes)
 const sc = (n) => Number(n.toFixed(1))
-
 const km = (a, b, c, d) => {
   const p = Math.PI / 180, x = (c - a) * p, y = (d - b) * p
   const h = Math.sin(x / 2) ** 2 + Math.cos(a * p) * Math.cos(c * p) * Math.sin(y / 2) ** 2
   return 2 * 6371 * Math.asin(Math.sqrt(h))
 }
-
 const eyebrow = 'text-[11px] uppercase tracking-[0.14em] text-ink2'
+
+const cellOf = (lat, lng) => Math.floor(lat * 100) + '_' + Math.floor(lng * 100)
+const cellBox = (key) => {
+  const p = key.split('_')
+  const x = Number(p[0]), y = Number(p[1])
+  return { lat: (x + 0.5) / 100, lng: (y + 0.5) / 100 }
+}
+const nameCache = () => { try { return JSON.parse(localStorage.getItem('bb-names') || '{}') } catch (e) { return {} } }
+async function geocode(lat, lng) {
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=en&lat=' + lat + '&lon=' + lng)
+    if (!r.ok) throw new Error('geocode')
+    const j = await r.json()
+    const a = j.address || {}
+    const name = a.neighbourhood || a.suburb || a.quarter || a.hamlet || a.village || a.city_district || a.town || a.road || j.name || ''
+    const city = a.city || a.town || a.county || a.state_district || a.state || ''
+    if (name) return { name: name, city: city }
+  } catch (e) {}
+  return null
+}
 
 const T = {
   en: {
-    tagline: 'Community-reported outage map for Pakistan',
+    tagline: 'Live power cuts on your street, reported by neighbours',
     areasOut: 'areas out', lang: 'اردو', stats: 'Stats',
-    step1: 'Your area', locate: 'Find me', locating: 'Finding you...',
-    found: (n) => 'Showing ' + n,
-    noNear: 'No area near you yet. Pick one from the list.',
-    nearFail: 'Could not get your location. Pick your area from the list.',
+    gateTitle: 'See power cuts on your street',
+    gateBody: 'BijliBoard puts people within about 1 km of each other in one group. Allow location so the map opens on your street and your report counts. We save only the 1 km square, never your exact position.',
+    gateAllow: 'Use my location', gateSkip: 'Just look around', gateWait: 'Finding you...',
+    gateBlocked: 'Location is blocked in your browser. Allow it in the site settings, or just look around.',
+    locate: 'Find me', locating: 'Finding you...',
+    nearFail: 'Could not get your location. Allow it in your browser, or tap the map to look at any street.',
+    yourArea: 'Your area', viewing: 'Viewing', jump: 'Jump to an area',
+    sizeNote: 'Everyone inside this ~1 km square is one group.', tapMap: 'Tap anywhere on the map to see that street.',
+    finding: 'Finding the street name...', otherAreas: 'Other areas',
+    needLoc: 'Turn on location to report from your street.', enableLoc: 'Turn on location', goMe: 'Go to my location',
+    farFrom: (n) => 'You are about ' + n + ' km from this area. Reports must come from people nearby.',
+    demoTip: 'Judges: turn on Demo mode at the bottom to try reporting from anywhere.',
+    around: 'Active areas near you', noAround: 'No other active areas within 25 km.', kmAway: (n) => n + ' km',
     step2: 'What is happening at your place?',
     lightGone: 'Light gone', meToo: 'Me too: light is gone here', back: 'Light is back', stillOut: 'Still out here too',
     fadeYes: 'Yes, power is back here', fadeNo: 'Still out here',
     youReported: 'You reported light gone. Tap the green button when power comes back.',
     youBack: 'You confirmed power is back. Waiting for a neighbour to confirm too.',
     sentOut: 'Report sent. When enough neighbours report within 15 min, the area turns red for everyone.',
-    sentBack: 'Thanks! Restoration report sent.',
-    simSent: 'Simulated neighbour added.',
-    farNote: 'Sent, but it counts less: your location is off or you are far from this area. Allow location so your report counts fully.',
+    sentBack: 'Thanks! Restoration report sent.', simSent: 'Simulated neighbour added.',
     undo: 'Oops, undo my report', undone: 'Report removed.', undoFail: 'Too late to undo (2 minute limit).',
     dupes: 'You already sent this a moment ago. Wait a few minutes.',
     share: 'WhatsApp', shareImg: 'Share image', makingImg: 'Making...', imgSaved: 'Image saved.', imgFail: 'Could not make the image.',
     copy: 'Copy link', copied: 'Link copied.', copyFail: 'Could not copy. Copy the address bar instead.',
     howTitle: 'How it works',
     how: [
-      'Tap "Light gone" when your power cuts.',
-      'When enough neighbours report within 15 min, the area turns red for everyone. Reports from phones near the area count fully, far ones count less.',
+      'Allow location. You join the people within about 1 km of you, and the map opens on your street.',
+      'Tap "Light gone" when your power cuts. When 3 neighbours in the same square report within 15 min, the square turns red for everyone.',
       'When light returns, 2 neighbours tap "Light is back". If nobody confirms for 45 min, it shows "Maybe restored?" so anyone can confirm.',
     ],
     last7: 'Last 7 days', outages: 'outages', avg: 'average length', ongoing: 'ongoing',
@@ -71,10 +86,10 @@ const T = {
     rankTitle: 'Most affected this week',
     rankDesc: 'Ranked by number of outages, then total time without power. Includes simulated demo history.',
     demoOff: 'Demo mode (for judges)', demoOn: 'Demo mode is ON (tap to turn off)',
-    simDesc: 'Adds one labeled simulated neighbour. While demo mode is on, your own reports are also marked simulated.',
+    simDesc: 'Adds one labeled simulated neighbour. While demo mode is on you can report from anywhere, and your reports are marked simulated.',
     simOut: 'Simulate neighbour: light gone', simBack: 'Simulate neighbour: light is back',
     simIncl: (n) => 'Includes ' + n + ' simulated report(s)',
-    footer: 'Community-reported, not official utility data. Demo history and demo-mode reports are simulated and labeled as such.',
+    footer: 'Only the 1 km square is saved, never your exact location. Community-reported, not official utility data. Demo history and demo-mode reports are simulated and labeled.',
     install: 'Install', offline: 'You are offline. Showing the last loaded data.', quiet: 'No reports in the last 24 hours. Be the first.',
     todayN: (n) => 'Today: ' + n,
     act: (name, kind, sim, ago) => name + ' · ' + (kind === 'out' ? 'light gone' : 'power back') + (sim ? ' (demo)' : '') + ' · ' + ago,
@@ -86,40 +101,47 @@ const T = {
     statsNote: (n) => 'Community-reported, not official utility data.' + (n > 0 ? ' Includes ' + n + ' simulated demo reports, labelled as demo data.' : ''),
     sub: {
       ok: () => 'No active outage reports here.',
-      unconfirmed: (d) => 'Report strength ' + sc(d.score) + ' of 3. Turns red at 3 within 15 min (nearby neighbours count fully).',
+      unconfirmed: (d) => 'Report strength ' + sc(d.score) + ' of 3. Turns red at 3 within 15 min.',
       out: (d, s) => d.confirms + ' neighbours confirmed. Out for ' + s + ' so far.',
       restoring: (d, s) => 'Restore confirmation ' + sc(d.restoreScore) + ' of 2. Out for ' + s + '.',
       fading: () => 'No new reports for 45+ minutes. Is the power back here? Tap below to tell us.',
       stale: () => 'Old outage reports expired with no activity for 3 hours.',
     },
     labels: null,
-    shareText: (name, city, label, extra, link) => 'BijliBoard | ' + name + ', ' + city + ': ' + label.toUpperCase() + extra + '. Community-reported, not official. ' + link,
+    shareText: (name, city, label, extra, link) => 'BijliBoard | ' + name + (city ? ', ' + city : '') + ': ' + label.toUpperCase() + extra + '. Community-reported, not official. ' + link,
     shareExtra: (d, s) => ' - ' + d.confirms + ' confirmed, ' + s + ' so far',
   },
   ur: {
-    tagline: 'پاکستان کے لیے عوامی رپورٹس پر مبنی بجلی بندش کا نقشہ',
+    tagline: 'آپ کی گلی میں بجلی کی بندش، پڑوسیوں کی رپورٹس سے',
     areasOut: 'علاقوں میں بجلی بند', lang: 'English', stats: 'اعداد و شمار',
-    step1: 'آپ کا علاقہ', locate: 'میرا علاقہ', locating: 'تلاش ہو رہی ہے...',
-    found: (n) => n + ' دکھایا جا رہا ہے',
-    noNear: 'آپ کے قریب ابھی کوئی علاقہ نہیں۔ فہرست سے چنیں۔',
-    nearFail: 'آپ کی لوکیشن نہیں ملی۔ فہرست سے علاقہ چنیں۔',
+    gateTitle: 'اپنی گلی میں بجلی کی بندش دیکھیں',
+    gateBody: 'بجلی بورڈ تقریباً 1 کلومیٹر کے اندر رہنے والے لوگوں کو ایک گروپ میں رکھتا ہے۔ لوکیشن کی اجازت دیں تاکہ نقشہ آپ کی گلی پر کھلے اور آپ کی رپورٹ شمار ہو۔ ہم صرف 1 کلومیٹر کا خانہ محفوظ کرتے ہیں، آپ کی اصل لوکیشن نہیں۔',
+    gateAllow: 'میری لوکیشن استعمال کریں', gateSkip: 'بس دیکھنا ہے', gateWait: 'تلاش ہو رہی ہے...',
+    gateBlocked: 'براؤزر میں لوکیشن بلاک ہے۔ سائٹ سیٹنگز میں اجازت دیں، یا بس دیکھیں۔',
+    locate: 'میرا علاقہ', locating: 'تلاش ہو رہی ہے...',
+    nearFail: 'آپ کی لوکیشن نہیں ملی۔ براؤزر میں اجازت دیں، یا نقشے پر دبا کر کوئی بھی گلی دیکھیں۔',
+    yourArea: 'آپ کا علاقہ', viewing: 'آپ دیکھ رہے ہیں', jump: 'کسی علاقے پر جائیں',
+    sizeNote: 'اس تقریباً 1 کلومیٹر کے خانے میں سب لوگ ایک گروپ ہیں۔', tapMap: 'نقشے پر کہیں بھی دبائیں اور اس گلی کو دیکھیں۔',
+    finding: 'گلی کا نام تلاش ہو رہا ہے...', otherAreas: 'دیگر علاقے',
+    needLoc: 'اپنی گلی سے رپورٹ کرنے کے لیے لوکیشن آن کریں۔', enableLoc: 'لوکیشن آن کریں', goMe: 'میری لوکیشن پر جائیں',
+    farFrom: (n) => 'آپ اس علاقے سے تقریباً ' + n + ' کلومیٹر دور ہیں۔ رپورٹ قریبی لوگ ہی دے سکتے ہیں۔',
+    demoTip: 'ججز: نیچے ڈیمو موڈ آن کریں تاکہ کہیں سے بھی رپورٹ آزما سکیں۔',
+    around: 'آپ کے قریب فعال علاقے', noAround: '25 کلومیٹر میں کوئی اور فعال علاقہ نہیں۔', kmAway: (n) => n + ' کلومیٹر',
     step2: 'آپ کے ہاں کیا ہو رہا ہے؟',
     lightGone: 'بجلی چلی گئی', meToo: 'میرے ہاں بھی بجلی نہیں ہے', back: 'بجلی آ گئی', stillOut: 'یہاں ابھی بھی بجلی نہیں',
     fadeYes: 'ہاں، یہاں بجلی آ گئی ہے', fadeNo: 'یہاں ابھی بھی بند ہے',
     youReported: 'آپ نے بجلی جانے کی رپورٹ دی ہے۔ بجلی آنے پر سبز بٹن دبائیں۔',
     youBack: 'آپ نے بحالی کی تصدیق کر دی ہے۔ ایک اور پڑوسی کی تصدیق کا انتظار ہے۔',
     sentOut: 'رپورٹ بھیج دی گئی۔ 15 منٹ میں کافی پڑوسیوں کی رپورٹ پر علاقہ سب کے لیے سرخ ہو جائے گا۔',
-    sentBack: 'شکریہ! بحالی کی رپورٹ بھیج دی گئی۔',
-    simSent: 'نمونہ پڑوسی شامل ہو گیا۔',
-    farNote: 'رپورٹ بھیج دی گئی مگر اس کا وزن کم ہے: آپ کی لوکیشن بند ہے یا آپ اس علاقے سے دور ہیں۔ لوکیشن کی اجازت دیں تاکہ رپورٹ پورا شمار ہو۔',
+    sentBack: 'شکریہ! بحالی کی رپورٹ بھیج دی گئی۔', simSent: 'نمونہ پڑوسی شامل ہو گیا۔',
     undo: 'غلطی ہو گئی، رپورٹ واپس لیں', undone: 'رپورٹ ہٹا دی گئی۔', undoFail: 'اب واپس نہیں ہو سکتی (2 منٹ کی حد)۔',
     dupes: 'آپ یہ ابھی بھیج چکے ہیں۔ چند منٹ انتظار کریں۔',
     share: 'واٹس ایپ', shareImg: 'تصویر شیئر کریں', makingImg: 'بن رہی ہے...', imgSaved: 'تصویر محفوظ ہو گئی۔', imgFail: 'تصویر نہیں بن سکی۔',
     copy: 'لنک کاپی', copied: 'لنک کاپی ہو گیا۔', copyFail: 'کاپی نہیں ہوا۔ ایڈریس بار سے کاپی کریں۔',
     howTitle: 'یہ کیسے کام کرتا ہے',
     how: [
-      'بجلی جائے تو "بجلی چلی گئی" دبائیں۔',
-      '15 منٹ میں کافی پڑوسیوں کی رپورٹ پر علاقہ سب کے لیے سرخ ہو جاتا ہے۔ علاقے کے قریب والے فون کی رپورٹ پوری شمار ہوتی ہے، دور والوں کی کم۔',
+      'لوکیشن کی اجازت دیں۔ آپ اپنے قریب 1 کلومیٹر کے لوگوں کے گروپ میں شامل ہو جاتے ہیں اور نقشہ آپ کی گلی پر کھلتا ہے۔',
+      'بجلی جائے تو "بجلی چلی گئی" دبائیں۔ اسی خانے کے 3 پڑوسی 15 منٹ میں رپورٹ کریں تو خانہ سب کے لیے سرخ ہو جاتا ہے۔',
       'بجلی آنے پر 2 پڑوسی "بجلی آ گئی" دباتے ہیں۔ 45 منٹ تک کوئی تصدیق نہ ہو تو "شاید بحال ہو گئی؟" نظر آتا ہے تاکہ کوئی بھی تصدیق کر سکے۔',
     ],
     last7: 'پچھلے 7 دن', outages: 'بندشیں', avg: 'اوسط دورانیہ', ongoing: 'جاری',
@@ -127,10 +149,10 @@ const T = {
     rankTitle: 'اس ہفتے سب سے زیادہ متاثر',
     rankDesc: 'بندشوں کی تعداد اور پھر کل دورانیے کے مطابق ترتیب۔ نمونہ ڈیمو ہسٹری شامل ہے۔',
     demoOff: 'ڈیمو موڈ (ججز کے لیے)', demoOn: 'ڈیمو موڈ آن ہے (بند کرنے کے لیے دبائیں)',
-    simDesc: 'ایک نمونہ پڑوسی کی رپورٹ شامل کرتا ہے (واضح لیبل کے ساتھ)۔ ڈیمو موڈ میں آپ کی اپنی رپورٹس بھی نمونہ شمار ہوتی ہیں۔',
+    simDesc: 'ایک نمونہ پڑوسی کی رپورٹ شامل کرتا ہے (واضح لیبل کے ساتھ)۔ ڈیمو موڈ میں آپ کہیں سے بھی رپورٹ کر سکتے ہیں اور آپ کی رپورٹس نمونہ شمار ہوتی ہیں۔',
     simOut: 'نمونہ پڑوسی: بجلی چلی گئی', simBack: 'نمونہ پڑوسی: بجلی آ گئی',
     simIncl: (n) => n + ' نمونہ رپورٹ شامل ہے',
-    footer: 'یہ عوامی رپورٹس پر مبنی ہے، سرکاری ڈیٹا نہیں۔ ڈیمو ہسٹری اور ڈیمو موڈ کی رپورٹس نمونہ ہیں اور ان پر لیبل لگا ہے۔',
+    footer: 'صرف 1 کلومیٹر کا خانہ محفوظ ہوتا ہے، آپ کی اصل لوکیشن نہیں۔ یہ عوامی رپورٹس پر مبنی ہے، سرکاری ڈیٹا نہیں۔ ڈیمو ہسٹری اور ڈیمو موڈ کی رپورٹس نمونہ ہیں اور ان پر لیبل لگا ہے۔',
     install: 'انسٹال', offline: 'آپ آف لائن ہیں۔ آخری لوڈ شدہ ڈیٹا دکھایا جا رہا ہے۔', quiet: 'پچھلے 24 گھنٹوں میں کوئی رپورٹ نہیں۔ پہلے آپ بنیں۔',
     todayN: (n) => 'آج: ' + n,
     act: (name, kind, sim, ago) => name + ' · ' + (kind === 'out' ? 'بجلی گئی' : 'بجلی آئی') + (sim ? ' (ڈیمو)' : '') + ' · ' + ago,
@@ -142,7 +164,7 @@ const T = {
     statsNote: (n) => 'یہ عوامی رپورٹس پر مبنی ہے، سرکاری ڈیٹا نہیں۔' + (n > 0 ? ' اس میں ' + n + ' نمونہ ڈیمو رپورٹس شامل ہیں جن پر لیبل لگا ہے۔' : ''),
     sub: {
       ok: () => 'یہاں بندش کی کوئی فعال رپورٹ نہیں۔',
-      unconfirmed: (d) => 'رپورٹ کی طاقت 3 میں سے ' + sc(d.score) + '۔ 15 منٹ میں 3 تک پہنچنے پر سرخ ہو جائے گا (قریبی پڑوسی پورے شمار ہوتے ہیں)۔',
+      unconfirmed: (d) => 'رپورٹ کی طاقت 3 میں سے ' + sc(d.score) + '۔ 15 منٹ میں 3 تک پہنچنے پر سرخ ہو جائے گا۔',
       out: (d, s) => d.confirms + ' پڑوسیوں نے تصدیق کی۔ اب تک ' + s + ' سے بند۔',
       restoring: (d, s) => 'بحالی کی تصدیق 2 میں سے ' + sc(d.restoreScore) + '۔ ' + s + ' بند رہی۔',
       fading: () => '45 منٹ سے زیادہ ہو گئے کوئی نئی رپورٹ نہیں۔ کیا یہاں بجلی آ گئی ہے؟ نیچے بتائیں۔',
@@ -152,7 +174,7 @@ const T = {
       ok: 'بجلی موجود ہے', unconfirmed: 'غیر تصدیق شدہ رپورٹ', out: 'بجلی بند ہے',
       restoring: 'بحال ہو رہی ہے', fading: 'شاید بحال ہو گئی؟', stale: 'کوئی حالیہ رپورٹ نہیں',
     },
-    shareText: (name, city, label, extra, link) => 'بجلی بورڈ | ' + name + ', ' + city + ': ' + label + extra + '۔ یہ عوامی رپورٹس ہیں، سرکاری ڈیٹا نہیں۔ ' + link,
+    shareText: (name, city, label, extra, link) => 'بجلی بورڈ | ' + name + (city ? ', ' + city : '') + ': ' + label + extra + '۔ یہ عوامی رپورٹس ہیں، سرکاری ڈیٹا نہیں۔ ' + link,
     shareExtra: (d, s) => ' - ' + d.confirms + ' تصدیق شدہ، ' + s + ' سے',
   },
 }
@@ -168,18 +190,16 @@ async function drawCard(info) {
   const g = c.getContext('2d')
   g.fillStyle = '#EFEDE6'; g.fillRect(0, 0, W, H)
   g.strokeStyle = '#D4D1C7'; g.lineWidth = 2; g.strokeRect(48, 48, W - 96, H - 96)
-
   g.fillStyle = '#17191A'
   g.font = '500 26px "Inter Variable", sans-serif'
   g.fillText('B I J L I B O A R D', 96, 128)
   g.fillStyle = '#5E6360'
   g.font = '400 26px "Inter Variable", sans-serif'
   g.fillText('Live community outage report', 96, 168)
-
   g.fillStyle = '#17191A'
   let size = 104
   g.font = '400 ' + size + 'px "Fraunces Variable", Georgia, serif'
-  while (g.measureText(info.name).width > W - 192 && size > 48) {
+  while (g.measureText(info.name).width > W - 192 && size > 44) {
     size -= 6
     g.font = '400 ' + size + 'px "Fraunces Variable", Georgia, serif'
   }
@@ -187,28 +207,23 @@ async function drawCard(info) {
   g.fillStyle = '#5E6360'
   g.font = '400 36px "Inter Variable", sans-serif'
   g.fillText(info.city || '', 96, 486)
-
   g.strokeStyle = '#D4D1C7'
   g.beginPath(); g.moveTo(96, 560); g.lineTo(W - 96, 560); g.stroke()
-
   g.fillStyle = info.hex
   g.beginPath(); g.arc(122, 680, 26, 0, Math.PI * 2); g.fill()
   g.fillStyle = '#17191A'
   g.font = '400 76px "Fraunces Variable", Georgia, serif'
   g.fillText(info.label, 172, 706)
-
   g.fillStyle = '#5E6360'
   g.font = '400 38px "Inter Variable", sans-serif'
   let y = 800
   info.lines.forEach((ln) => { g.fillText(ln, 96, y); y += 62 })
-
   g.fillStyle = '#5E6360'
   g.font = '400 26px "Inter Variable", sans-serif'
   g.fillText('Community-reported, not official utility data.', 96, H - 168)
   g.fillStyle = '#17191A'
   g.font = '500 34px "Inter Variable", sans-serif'
   g.fillText('bijliboard.vercel.app', 96, H - 110)
-
   return new Promise((res) => c.toBlob(res, 'image/png'))
 }
 
@@ -235,9 +250,10 @@ function Fold({ title, children, open, onToggle }) {
 }
 
 export default function App() {
-  const [locs, setLocs] = useState([])
+  const [cells, setCells] = useState({})
   const [reports, setReports] = useState([])
-  const [selId, setSelId] = useState(null)
+  const [selKey, setSelKey] = useState(null)
+  const [names, setNames] = useState(nameCache)
   const [now, setNow] = useState(Date.now())
   const [tick, setTick] = useState(0)
   const [judge, setJudge] = useState(false)
@@ -245,6 +261,11 @@ export default function App() {
   const [online, setOnline] = useState(navigator.onLine)
   const [installEvt, setInstallEvt] = useState(null)
   const [view, setView] = useState(location.hash === '#stats' ? 'stats' : 'map')
+  const [geo, setGeo] = useState('ask')
+  const [gate, setGate] = useState(true)
+  const [me, setMe] = useState(null)
+  const [focus, setFocus] = useState(null)
+  const linkKey = useRef(new URLSearchParams(location.search).get('c'))
   useEffect(() => { sha(secret()).then(setMyId) }, [])
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const [lang, setLang] = useState(() => localStorage.getItem('bb-lang2') || ((navigator.language || '').toLowerCase().startsWith('ur') ? 'ur' : 'en'))
@@ -287,23 +308,53 @@ export default function App() {
   const add = (row) => setReports((r) => (r.some((x) => x.id === row.id) ? r : [...r, row]))
   const remove = (id) => setReports((r) => r.filter((x) => x.id !== id))
 
-  const select = (id) => {
-    setSelId(id)
+  const selectKey = (k, fly) => {
+    setSelKey(k)
     setView('map')
     const u = new URL(location.href)
-    u.searchParams.set('l', id)
+    u.searchParams.set('c', k)
+    u.searchParams.delete('l')
     u.hash = ''
     history.replaceState(null, '', u)
+    if (fly) { const b = cellBox(k); setFocus({ lat: b.lat, lng: b.lng, z: 15, n: Date.now() }) }
   }
   const toTop = () => { const el = document.getElementById('bb-top'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
 
+  const askLoc = (force) => {
+    if (!navigator.geolocation) { setGeo('denied'); return }
+    setGeo('wait')
+    navigator.geolocation.getCurrentPosition((p) => {
+      const m = { lat: p.coords.latitude, lng: p.coords.longitude }
+      setMe(m); setGeo('ok'); setGate(false)
+      if (force || !linkKey.current) {
+        selectKey(cellOf(m.lat, m.lng), false)
+        setFocus({ lat: m.lat, lng: m.lng, z: 15, n: Date.now() })
+      }
+    }, () => setGeo('denied'), { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 })
+  }
+
   useEffect(() => {
-    supabase.from('localities').select('*').order('name').then(({ data }) => {
-      const list = data || []
-      setLocs(list)
-      const want = Number(new URLSearchParams(location.search).get('l'))
-      const pick = list.find((l) => l.id === want) || list.find((l) => l.name === 'Attock City') || list[0]
-      if (pick) setSelId(pick.id)
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then((p) => {
+        if (p.state === 'granted') { setGate(false); askLoc(false) }
+        else if (p.state === 'denied') setGeo('denied')
+      }).catch(() => {})
+    }
+  }, [])
+
+  useEffect(() => {
+    supabase.from('cells').select('*').limit(2000).then(({ data }) => {
+      const map = {}
+      ;(data || []).forEach((c) => { map[c.cell] = c })
+      setCells(map)
+      setSelKey((cur) => {
+        if (cur) return cur
+        if (linkKey.current) { const b = cellBox(linkKey.current); setFocus({ lat: b.lat, lng: b.lng, z: 15, n: Date.now() }); return linkKey.current }
+        const list = Object.values(map)
+        const pick = list.find((c) => c.name === 'Attock City') || list[0]
+        if (pick) { setFocus({ lat: Number(pick.lat), lng: Number(pick.lng), z: 13, n: Date.now() }); return pick.cell }
+        return null
+      })
     })
     const since = new Date(Date.now() - 7 * 864e5).toISOString()
     supabase.from('reports').select('*').gte('created_at', since).limit(1000)
@@ -311,25 +362,58 @@ export default function App() {
     const ch = supabase.channel('reports-live')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'reports' }, (p) => add(p.new))
       .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'reports' }, (p) => remove(p.old.id))
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'cells' }, (p) => setCells((c) => Object.assign({}, c, { [p.new.cell]: p.new })))
       .subscribe()
     return () => { supabase.removeChannel(ch) }
   }, [])
 
+  useEffect(() => {
+    if (!selKey || cells[selKey] || names[selKey]) return
+    const b = cellBox(selKey)
+    const h = setTimeout(async () => {
+      const g = await geocode(b.lat, b.lng)
+      const v = g || { name: 'Area ' + b.lat.toFixed(2) + ', ' + b.lng.toFixed(2), city: '' }
+      setNames((n) => {
+        const x = Object.assign({}, n, { [selKey]: v })
+        try { localStorage.setItem('bb-names', JSON.stringify(x)) } catch (e) {}
+        return x
+      })
+    }, 600)
+    return () => clearTimeout(h)
+  }, [selKey, cells])
+
+  const cellList = useMemo(() => Object.values(cells).map((c) => Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng) })), [cells])
+
+  const selCell = useMemo(() => {
+    if (!selKey) return null
+    const c = cells[selKey]
+    if (c) return Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng) })
+    const b = cellBox(selKey)
+    const n = names[selKey]
+    return { cell: selKey, lat: b.lat, lng: b.lng, name: n ? n.name : '', city: n ? n.city : '', virtual: true }
+  }, [selKey, cells, names])
+
   const info = useMemo(() => {
     const g = {}
-    reports.forEach((r) => (g[r.locality_id] ||= []).push(r))
-    return Object.fromEntries(locs.map((l) => [l.id, analyse(g[l.id] || [], now)]))
-  }, [locs, reports, now])
+    reports.forEach((r) => { if (r.cell) (g[r.cell] = g[r.cell] || []).push(r) })
+    const keys = new Set(Object.keys(cells))
+    if (selKey) keys.add(selKey)
+    const out = {}
+    keys.forEach((k) => { out[k] = analyse(g[k] || [], now) })
+    return out
+  }, [cells, reports, selKey, now])
 
   const ranking = useMemo(() => {
-    return locs.map((l) => {
-      const d = info[l.id]
+    return cellList.map((c) => {
+      const d = info[c.cell]
       if (!d) return null
       const eps = epsOf(d)
-      const total = eps.reduce((s, e) => s + ((e.end ?? now) - e.start), 0)
-      return { loc: l, count: eps.length, total, out: OUTISH.includes(d.status) }
+      const total = eps.reduce((s, e) => s + ((e.end || now) - e.start), 0)
+      return { loc: c, count: eps.length, total: total, out: OUTISH.includes(d.status) }
     }).filter(Boolean).sort((a, b) => b.count - a.count || b.total - a.total)
-  }, [locs, info, now])
+  }, [cellList, info, now])
+
+  const nameOf = (key) => (cells[key] ? cells[key].name : (names[key] ? names[key].name : '...'))
 
   const events = useMemo(() => {
     return reports
@@ -342,20 +426,26 @@ export default function App() {
     return reports.filter((r) => !r.is_sim && +new Date(r.created_at) >= +d0).length
   }, [reports, now])
 
-  const sel = locs.find((l) => l.id === selId)
   const outCount = Object.values(info).filter((i) => i.status === 'out').length
   const goOut = () => {
-    const o = locs.find((l) => info[l.id] && info[l.id].status === 'out')
-    if (o) { select(o.id); toTop() }
+    const o = cellList.find((c) => info[c.cell] && info[c.cell].status === 'out')
+    if (o) { selectKey(o.cell, true); toTop() }
   }
   const labelOf = (k) => (t.labels ? t.labels[k] : META[k].label)
+
+  const ensureCell = async () => {
+    if (!selCell || cells[selKey]) return
+    const nm = names[selKey] || (await geocode(selCell.lat, selCell.lng)) || { name: 'Area ' + selCell.lat.toFixed(2) + ', ' + selCell.lng.toFixed(2), city: '' }
+    const row = { cell: selKey, lat: selCell.lat, lng: selCell.lng, name: nm.name, city: nm.city || '' }
+    await supabase.from('cells').upsert(row, { onConflict: 'cell', ignoreDuplicates: true })
+    setCells((c) => (c[selKey] ? c : Object.assign({}, c, { [selKey]: row })))
+  }
 
   let barText = t.quiet
   if (!online) barText = t.offline
   else if (events.length) {
     const e = events[tick % events.length]
-    const l = locs.find((x) => x.id === e.locality_id)
-    barText = t.act(l ? l.name : '...', e.kind, e.is_sim, fmtAgo(now - +new Date(e.created_at), lang))
+    barText = t.act(nameOf(e.cell), e.kind, e.is_sim, fmtAgo(now - +new Date(e.created_at), lang))
   }
 
   async function install() {
@@ -367,6 +457,22 @@ export default function App() {
 
   return (
     <div className="h-full flex flex-col">
+      {gate && (
+        <div className="fixed inset-0 z-[3000] bg-bg flex items-center justify-center p-6">
+          <div className="max-w-md w-full">
+            <p className={eyebrow}>BijliBoard</p>
+            <h2 className="font-display text-4xl leading-tight mt-2">{t.gateTitle}</h2>
+            <p className="text-sm text-ink2 mt-4">{t.gateBody}</p>
+            {geo === 'denied' && <p className="text-sm mt-4" style={{ color: 'var(--out)' }}>{t.gateBlocked}</p>}
+            <button onClick={() => askLoc(true)} disabled={geo === 'wait'} className="w-full mt-6 rounded-sm py-4 text-base font-medium bg-accent">
+              {geo === 'wait' ? t.gateWait : t.gateAllow}
+            </button>
+            <button onClick={() => setGate(false)} className="w-full mt-3 py-2 text-sm text-ink2 underline">{t.gateSkip}</button>
+            <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')} className="mt-6 text-xs text-ink2">{t.lang}</button>
+          </div>
+        </div>
+      )}
+
       <header className="flex items-center justify-between gap-3 px-4 h-14 border-b border-line bg-bg shrink-0">
         <div className="flex items-baseline gap-3 min-w-0">
           <h1 className="font-display text-2xl whitespace-nowrap">
@@ -379,22 +485,25 @@ export default function App() {
             <b style={{ color: 'var(--out)' }}>{outCount}</b> <span className="text-ink2">{t.areasOut}</span>
           </button>
           <a href="#stats" className="px-2.5 py-1 border border-line bg-surface rounded-sm">{t.stats}</a>
-          <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')} className="px-2.5 py-1 border border-line bg-surface rounded-sm">
-            {t.lang}
-          </button>
+          <button onClick={() => setLang(lang === 'en' ? 'ur' : 'en')} className="px-2.5 py-1 border border-line bg-surface rounded-sm">{t.lang}</button>
         </div>
       </header>
 
       {view === 'stats' ? (
-        <StatsPage t={t} lang={lang} locs={locs} info={info} ranking={ranking} reports={reports} onPick={select} />
+        <StatsPage t={t} lang={lang} cellList={cellList} info={info} ranking={ranking} reports={reports} onPick={(k) => selectKey(k, true)} />
       ) : (
         <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-          {sel && info[sel.id] && (
-            <Panel locs={locs} sel={sel} d={info[sel.id]} now={now} judge={judge} setJudge={setJudge}
-              onSelect={select} add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} />
+          {selCell && info[selKey] && (
+            <Panel cell={selCell} d={info[selKey]} cellList={cellList} info={info} me={me} geo={geo} now={now} judge={judge} setJudge={setJudge}
+              onSelect={(k) => { selectKey(k, true); toTop() }} onLocate={() => askLoc(true)} ensureCell={ensureCell}
+              add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} />
           )}
-          <div className="relative order-1 lg:order-2 h-[42vh] lg:h-auto lg:flex-1 shrink-0">
-            <MapView locs={locs} info={info} sel={sel} dark={dark} onSelect={(id) => { select(id); toTop() }} />
+          <div className="relative order-1 lg:order-2 h-[46vh] lg:h-auto lg:flex-1 shrink-0">
+            <MapView cells={cellList} info={info} selKey={selKey} me={me} focus={focus} dark={dark}
+              onPick={(lat, lng) => selectKey(cellOf(lat, lng), false)} onSelect={(k) => selectKey(k, false)} />
+            <button onClick={() => askLoc(true)} className="absolute top-3 end-3 z-[500] px-3 py-2 text-sm border border-line bg-surface rounded-sm">
+              {geo === 'wait' ? t.locating : t.locate}
+            </button>
             <div className="absolute bottom-6 start-2 z-[500] flex flex-wrap gap-x-3 gap-y-1 bg-surface/90 px-3 py-2 text-xs border border-line rounded-sm">
               {['ok', 'unconfirmed', 'out', 'stale'].map((k) => (
                 <span key={k} className="flex items-center gap-1.5">
@@ -416,8 +525,8 @@ export default function App() {
   )
 }
 
-function StatsPage({ t, lang, locs, info, ranking, reports, onPick }) {
-  const outNow = locs.filter((l) => info[l.id] && info[l.id].status === 'out')
+function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
+  const outNow = cellList.filter((c) => info[c.cell] && info[c.cell].status === 'out')
   const outs = reports.filter((r) => r.kind === 'out')
   const hrs = new Array(24).fill(0)
   outs.forEach((r) => { hrs[new Date(r.created_at).getHours()]++ })
@@ -425,35 +534,31 @@ function StatsPage({ t, lang, locs, info, ranking, reports, onPick }) {
   const maxC = Math.max(1, ranking.length ? ranking[0].count : 1)
   const sims = reports.filter((r) => r.is_sim).length
   const kpi = 'border-t border-line pt-3'
-
   return (
     <div className="flex-1 min-h-0 overflow-y-auto">
       <div className="max-w-2xl mx-auto px-5 pt-8 pb-12">
         <a href="#" className="text-sm text-ink2">{t.back2map}</a>
         <h2 className="font-display text-4xl mt-4">{t.statsTitle}</h2>
         <p className="text-ink2 mt-1">{t.statsSub}</p>
-
         <div className="grid grid-cols-3 gap-5 mt-8">
           <div className={kpi}><div className={eyebrow}>{t.kOut}</div><div className="tabular font-display text-4xl mt-1">{outNow.length}</div></div>
           <div className={kpi}><div className={eyebrow}>{t.kRep}</div><div className="tabular font-display text-4xl mt-1">{outs.length}</div></div>
-          <div className={kpi}><div className={eyebrow}>{t.kTrack}</div><div className="tabular font-display text-4xl mt-1">{locs.length}</div></div>
+          <div className={kpi}><div className={eyebrow}>{t.kTrack}</div><div className="tabular font-display text-4xl mt-1">{cellList.length}</div></div>
         </div>
-
         <div className="mt-10 border-t border-line pt-4">
           <div className={eyebrow}>{t.rightNow}</div>
           {outNow.length === 0 && <p className="text-ink2 mt-3 text-sm">{t.noneOut}</p>}
-          {outNow.map((l) => (
-            <button key={l.id} onClick={() => onPick(l.id)} className="w-full flex justify-between py-3 border-b border-line text-start">
-              <span>{l.name}, {l.city}</span>
+          {outNow.map((c) => (
+            <button key={c.cell} onClick={() => onPick(c.cell)} className="w-full flex justify-between py-3 border-b border-line text-start">
+              <span>{c.name}{c.city ? ', ' + c.city : ''}</span>
               <span style={{ color: 'var(--out)' }}>{META.out.label}</span>
             </button>
           ))}
         </div>
-
         <div className="mt-10 border-t border-line pt-4">
           <div className={eyebrow}>{t.mostOut}</div>
           {ranking.map((r) => (
-            <button key={r.loc.id} onClick={() => onPick(r.loc.id)} className="w-full block py-2.5 text-start">
+            <button key={r.loc.cell} onClick={() => onPick(r.loc.cell)} className="w-full block py-2.5 text-start">
               <div className="flex justify-between text-sm">
                 <span>{r.loc.name} <span className="text-ink2">{r.loc.city}</span></span>
                 <span className="tabular">{r.count} <span className="text-ink2 ms-2">{fmtDur(r.total, lang)}</span></span>
@@ -462,7 +567,6 @@ function StatsPage({ t, lang, locs, info, ranking, reports, onPick }) {
             </button>
           ))}
         </div>
-
         <div className="mt-10 border-t border-line pt-4">
           <div className={eyebrow}>{t.whenRep}</div>
           <div className="flex items-end gap-[3px] h-28 mt-4" dir="ltr">
@@ -474,18 +578,16 @@ function StatsPage({ t, lang, locs, info, ranking, reports, onPick }) {
             <span>{fmtHour(0, 'en')}</span><span>{fmtHour(6, 'en')}</span><span>{fmtHour(12, 'en')}</span><span>{fmtHour(18, 'en')}</span><span>{fmtHour(23, 'en')}</span>
           </div>
         </div>
-
         <p className="text-xs text-ink2 mt-10">{t.statsNote(sims)}</p>
       </div>
     </div>
   )
 }
 
-function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, ranking, t, lang, toTop, labelOf, reports, myId }) {
+function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelect, onLocate, ensureCell, add, remove, ranking, t, lang, toTop, labelOf, reports, myId }) {
   const [toast, setToast] = useState(null)
   const [busy, setBusy] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
-  const [near, setNear] = useState('')
   const [last, setLast] = useState(null)
   const [seen] = useState(() => !!localStorage.getItem('bb-seen'))
   const m = META[d.status]
@@ -494,7 +596,8 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
   const st = useMemo(() => stats(eps), [d])
   const isOut = OUTISH.includes(d.status)
   const fading = d.status === 'fading'
-  const mine = myId ? reports.filter((r) => r.locality_id === sel.id && r.device_id === myId).reduce((a, r) => (!a || new Date(r.created_at) > new Date(a.created_at) ? r : a), null) : null
+  const title = cell.name || t.finding
+  const mine = myId ? reports.filter((r) => r.cell === cell.cell && r.device_id === myId).reduce((a, r) => (!a || new Date(r.created_at) > new Date(a.created_at) ? r : a), null) : null
   const mineT = mine ? +new Date(mine.created_at) : 0
   const inEp = !!(isOut && d.since && mineT >= d.since)
   const iOut = !!mine && mine.kind === 'out' && (d.status === 'unconfirmed' ? now - mineT <= 15 * 60e3 : inEp)
@@ -502,27 +605,31 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
   const live = isOut || d.status === 'unconfirmed'
   const since = d.since ? fmtDur(now - d.since, lang) : '-'
   const sub = t.sub[d.status](d, since)
-  const cities = [...new Set(locs.map((l) => l.city))].sort()
   const dateLoc = lang === 'ur' ? 'ur-PK' : undefined
+  const dist = me ? km(me.lat, me.lng, cell.lat, cell.lng) : null
+  const canReport = judge || (dist !== null && dist <= REPORT_KM)
+  const isMine = !!me && cellOf(me.lat, me.lng) === cell.cell
+  const inList = cellList.some((c) => c.cell === cell.cell)
+  const cities = [...new Set(cellList.map((c) => c.city || ''))].sort()
+  const ref = me || cell
+  const around = cellList
+    .filter((c) => c.cell !== cell.cell && info[c.cell] && ['out', 'unconfirmed', 'restoring', 'fading'].indexOf(info[c.cell].status) >= 0)
+    .map((c) => ({ c: c, dd: km(ref.lat, ref.lng, c.lat, c.lng) }))
+    .filter((x) => x.dd <= AROUND_KM)
+    .sort((a, b) => a.dd - b.dd)
+    .slice(0, 6)
 
   const say = (text, color = 'var(--ok)') => { setToast({ text, color }); setTimeout(() => setToast(null), 7000) }
 
   async function send(kind, sim = false) {
     if (busy) return
     setBusy(true); setToast(null)
-    let device_id, is_sim = sim, isNear = true
-    if (sim) {
-      device_id = 'sim-' + crypto.randomUUID()
-    } else {
-      device_id = await sha(secret())
-      if (judge) is_sim = true
-      else {
-        const p = await getPos()
-        isNear = !!p && km(p.lat, p.lng, Number(sel.lat), Number(sel.lng)) <= NEAR_KM
-      }
-    }
+    await ensureCell()
+    let device_id, is_sim = sim
+    if (sim) device_id = 'sim-' + crypto.randomUUID()
+    else { device_id = await sha(secret()); if (judge) is_sim = true }
     const { data, error } = await supabase.from('reports')
-      .insert({ locality_id: sel.id, kind, device_id, is_sim, near: isNear })
+      .insert({ cell: cell.cell, kind, device_id, is_sim, near: true })
       .select().single()
     setBusy(false)
     if (error) { say(error.message.includes('duplicate') ? t.dupes : error.message, 'var(--out)'); return }
@@ -533,7 +640,6 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
       setTimeout(() => setLast((l) => (l && l.id === data.id ? null : l)), UNDO_MS)
     }
     if (sim) say(t.simSent)
-    else if (!isNear) say(t.farNote, 'var(--verify)')
     else say(kind === 'out' ? t.sentOut : t.sentBack)
   }
 
@@ -545,27 +651,14 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
     setLast(null)
   }
 
-  function locate() {
-    if (!navigator.geolocation) { setNear(t.nearFail); return }
-    setNear(t.locating)
-    navigator.geolocation.getCurrentPosition((p) => {
-      let best = null, bd = 1e9
-      locs.forEach((l) => {
-        const x = km(p.coords.latitude, p.coords.longitude, Number(l.lat), Number(l.lng))
-        if (x < bd) { bd = x; best = l }
-      })
-      if (best && bd <= 60) { onSelect(best.id); setNear(t.found(best.name)) } else setNear(t.noNear)
-    }, () => setNear(t.nearFail), { timeout: 10000 })
-  }
-
   function share() {
-    const link = location.origin + '/?l=' + sel.id
+    const link = location.origin + '/?c=' + cell.cell
     const extra = d.status === 'out' ? t.shareExtra(d, fmtDur(now - d.since, lang)) : ''
-    window.open('https://wa.me/?text=' + encodeURIComponent(t.shareText(sel.name, sel.city, label, extra, link)), '_blank')
+    window.open('https://wa.me/?text=' + encodeURIComponent(t.shareText(title, cell.city, label, extra, link)), '_blank')
   }
 
   async function copyLink() {
-    try { await navigator.clipboard.writeText(location.origin + '/?l=' + sel.id); say(t.copied) }
+    try { await navigator.clipboard.writeText(location.origin + '/?c=' + cell.cell); say(t.copied) }
     catch (e) { say(t.copyFail, 'var(--out)') }
   }
 
@@ -578,10 +671,10 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
       const n = d.status === 'out' ? d.confirms : d.status === 'restoring' ? d.restores : d.pending
       if (n > 0) lines.push(n + (n === 1 ? ' community report' : ' community reports'))
       lines.push('Checked ' + new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))
-      const blob = await drawCard({ name: sel.name, city: sel.city, label: META[d.status].label, hex: META[d.status].hex, lines })
-      const file = new File([blob], 'bijliboard-' + sel.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.png', { type: 'image/png' })
+      const blob = await drawCard({ name: title, city: cell.city, label: META[d.status].label, hex: META[d.status].hex, lines: lines })
+      const file = new File([blob], 'bijliboard-' + title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.png', { type: 'image/png' })
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], text: sel.name + ': ' + META[d.status].label + '. ' + location.origin + '/?l=' + sel.id })
+        await navigator.share({ files: [file], text: title + ': ' + META[d.status].label + '. ' + location.origin + '/?c=' + cell.cell })
       } else {
         const u = URL.createObjectURL(blob)
         const a = document.createElement('a')
@@ -603,24 +696,27 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
   return (
     <aside className="order-2 lg:order-1 lg:w-[26rem] lg:overflow-y-auto lg:border-e border-line bg-bg px-5 py-5 space-y-6 shrink-0">
       <section id="bb-top" className="scroll-mt-2">
-        <p className={eyebrow}>{t.step1}</p>
+        <p className={eyebrow}>{t.jump}</p>
         <div className="flex gap-2 mt-2">
-          <select value={sel.id} onChange={(e) => onSelect(+e.target.value)}
+          <select value={inList ? cell.cell : ''} onChange={(e) => e.target.value && onSelect(e.target.value)}
             className="flex-1 min-w-0 border border-line bg-surface p-2.5 text-sm text-ink rounded-sm">
+            {!inList && <option value="">{title}</option>}
             {cities.map((c) => (
-              <optgroup key={c} label={c}>
-                {locs.filter((l) => l.city === c).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              <optgroup key={c || 'x'} label={c || t.otherAreas}>
+                {cellList.filter((x) => (x.city || '') === c).sort((a, b) => a.name.localeCompare(b.name)).map((x) => <option key={x.cell} value={x.cell}>{x.name}</option>)}
               </optgroup>
             ))}
           </select>
-          <button onClick={locate} className="border border-line bg-surface px-3 text-sm rounded-sm whitespace-nowrap">{t.locate}</button>
+          <button onClick={onLocate} className="border border-line bg-surface px-3 text-sm rounded-sm whitespace-nowrap">{geo === 'wait' ? t.locating : t.locate}</button>
         </div>
-        {near && <p className="text-xs text-ink2 mt-2">{near}</p>}
+        {geo === 'denied' && <p className="text-xs text-ink2 mt-2">{t.nearFail}</p>}
+        {geo !== 'denied' && <p className="text-xs text-ink2 mt-2">{t.tapMap}</p>}
       </section>
 
       <section className="border-t border-b border-line py-6">
-        <p className={eyebrow}>{sel.city}</p>
-        <h2 className="font-display text-4xl leading-tight mt-1">{sel.name}</h2>
+        <p className={eyebrow}>{isMine ? t.yourArea : t.viewing}{cell.city ? ' · ' + cell.city : ''}</p>
+        <h2 className="font-display text-4xl leading-tight mt-1">{title}</h2>
+        <p className="text-xs text-ink2 mt-1">{t.sizeNote}</p>
         <div className="flex items-center gap-2.5 mt-4">
           <span className="relative flex h-3 w-3 shrink-0">
             {live && <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60" style={{ background: m.color }} />}
@@ -637,19 +733,21 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
 
       <section className="space-y-2">
         <p className={eyebrow}>{t.step2}</p>
-        {iOut ? (
+        {!canReport ? (
+          <div className="border border-line bg-surface rounded-sm p-4 space-y-3">
+            <p className="text-sm">{me ? t.farFrom(dist.toFixed(1)) : t.needLoc}</p>
+            <button onClick={onLocate} className={alt}>{me ? t.goMe : t.enableLoc}</button>
+            <p className="text-xs text-ink2">{t.demoTip}</p>
+          </div>
+        ) : iOut ? (
           <>
-            <button disabled={busy} onClick={() => send('restored')} className={big} style={fill('var(--ok)')}>
-              {fading ? t.fadeYes : t.back}
-            </button>
+            <button disabled={busy} onClick={() => send('restored')} className={big} style={fill('var(--ok)')}>{fading ? t.fadeYes : t.back}</button>
             <p className="text-xs text-ink2 text-center">{t.youReported}</p>
           </>
         ) : iBack ? (
           <>
             <p className="rounded-sm p-3 text-sm border border-line bg-surface">{t.youBack}</p>
-            <button disabled={busy} onClick={() => send('out')} className={alt}>
-              {fading ? t.fadeNo : t.stillOut}
-            </button>
+            <button disabled={busy} onClick={() => send('out')} className={alt}>{fading ? t.fadeNo : t.stillOut}</button>
           </>
         ) : !isOut ? (
           <button disabled={busy} onClick={() => send('out')} className={big} style={fill('var(--out)')}>
@@ -657,20 +755,12 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
           </button>
         ) : (
           <>
-            <button disabled={busy} onClick={() => send('restored')} className={big} style={fill('var(--ok)')}>
-              {fading ? t.fadeYes : t.back}
-            </button>
-            <button disabled={busy} onClick={() => send('out')} className={alt}>
-              {fading ? t.fadeNo : t.stillOut}
-            </button>
+            <button disabled={busy} onClick={() => send('restored')} className={big} style={fill('var(--ok)')}>{fading ? t.fadeYes : t.back}</button>
+            <button disabled={busy} onClick={() => send('out')} className={alt}>{fading ? t.fadeNo : t.stillOut}</button>
           </>
         )}
-        {toast && (
-          <p className="rounded-sm p-3 text-sm border" style={{ borderColor: toast.color, color: toast.color }}>{toast.text}</p>
-        )}
-        {last && (
-          <button onClick={undo} className="w-full rounded-sm py-2.5 text-sm font-medium border border-dashed border-line bg-surface">{t.undo}</button>
-        )}
+        {toast && <p className="rounded-sm p-3 text-sm border" style={{ borderColor: toast.color, color: toast.color }}>{toast.text}</p>}
+        {last && <button onClick={undo} className="w-full rounded-sm py-2.5 text-sm font-medium border border-dashed border-line bg-surface">{t.undo}</button>}
         <div className="flex gap-2 pt-1">
           <button onClick={share} className={small}>{t.share}</button>
           <button onClick={shareImage} disabled={imgBusy} className={small}>{imgBusy ? t.makingImg : t.shareImg}</button>
@@ -681,18 +771,35 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
       {judge && (
         <section className="border border-dashed border-line p-4 space-y-2 rounded-sm">
           <p className="text-xs text-ink2">{t.simDesc}</p>
-          <button disabled={busy} onClick={() => send(isOut ? 'restored' : 'out', true)} className="w-full rounded-sm py-3 text-sm font-medium bg-accent text-bg">
+          <button disabled={busy} onClick={() => send(isOut ? 'restored' : 'out', true)} className="w-full rounded-sm py-3 text-sm font-medium bg-accent">
             {isOut ? t.simBack : t.simOut}
           </button>
         </section>
       )}
 
       <div>
+        <Fold title={t.around}>
+          {around.length === 0 && <p className="text-sm text-ink2">{t.noAround}</p>}
+          {around.map((x) => {
+            const mm = META[info[x.c.cell].status]
+            return (
+              <button key={x.c.cell} onClick={() => onSelect(x.c.cell)} className="w-full flex items-center gap-3 py-2.5 border-t border-line first:border-t-0 text-start">
+                <span className="h-2 w-2 rounded-full shrink-0" style={{ background: mm.color }} />
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-medium truncate">{x.c.name}</span>
+                  <span className="block text-xs text-ink2">{labelOf(info[x.c.cell].status)}</span>
+                </span>
+                <span className="tabular text-xs text-ink2">{t.kmAway(x.dd.toFixed(1))}</span>
+              </button>
+            )
+          })}
+        </Fold>
+
         <Fold title={t.howTitle} open={!seen} onToggle={() => localStorage.setItem('bb-seen', '1')}>
           <ol className="space-y-3 text-sm">
             {t.how.map((x, i) => (
               <li key={i} className="flex gap-3">
-                <span className="tabular h-6 w-6 shrink-0 rounded-full bg-accent text-bg grid place-items-center text-xs font-medium">{i + 1}</span>
+                <span className="tabular h-6 w-6 shrink-0 rounded-full bg-accent grid place-items-center text-xs font-medium">{i + 1}</span>
                 <span>{x}</span>
               </li>
             ))}
@@ -719,8 +826,8 @@ function Panel({ locs, sel, d, now, judge, setJudge, onSelect, add, remove, rank
           <p className="text-xs text-ink2 mb-3">{t.rankDesc}</p>
           <ol>
             {ranking.map((r, i) => (
-              <li key={r.loc.id} className="border-t border-line first:border-t-0">
-                <button onClick={() => { onSelect(r.loc.id); toTop() }} className="w-full flex items-center gap-3 py-3 text-start">
+              <li key={r.loc.cell} className="border-t border-line first:border-t-0">
+                <button onClick={() => onSelect(r.loc.cell)} className="w-full flex items-center gap-3 py-3 text-start">
                   <span className="tabular w-5 text-ink2 text-sm">{i + 1}</span>
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-medium truncate">{r.loc.name}</span>

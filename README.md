@@ -58,3 +58,10 @@ BijliBoard shows what neighbours report. It does not read utility data, and it s
 ## Anti-prank limits
 The location check stops remote pranks, but it is a deterrent, not proof: GPS can be faked, and one person standing in the area with several browser profiles could still look like several neighbours. Reports are rate-limited per device and an admin can review and delete them. A server-side IP limit is the next step.
 
+
+## Street-level groups
+- The map is split into 1 km squares. The square you stand in is your group: no sign-up, no joining.
+- Allow location and the map opens on your street. Tap anywhere on the map to look at any other street.
+- Only the 1 km square is stored, never your exact position. Street names come from OpenStreetMap.
+- Reporting needs location (you must be within about 1.2 km of the square). Demo mode lets judges try it from anywhere; those reports are marked simulated.
+- Limit: people on opposite sides of a square border are in different groups. The proximity check runs in the app, so it deters casual pranks but is not proof.
