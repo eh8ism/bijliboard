@@ -1,77 +1,87 @@
 # BijliBoard
 
-**Live: https://bijliboard.vercel.app**
+Live: https://bijliboard.vercel.app
 
-A community-reported electricity outage map for Pakistan. Load-shedding and faults are daily life here, and there is no fast, trusted way to answer "is it just my street, or the whole area?" BijliBoard answers that in seconds, with no app install and no AI.
+A community-reported electricity outage map for Pakistan. Load-shedding and faults are daily life here, and there is no fast, trusted way to answer "is it just my street, or the whole area?" BijliBoard answers that in seconds. No app install, no AI.
 
-> Community-reported, not official utility data. Seeded history and Judge Mode reports are simulated and always labeled.
+Community-reported, not official utility data. Seeded history and demo-mode reports are simulated and always labelled.
 
 ## How it works
 
-1. Pick your area and tap **Light gone**.
-2. One report is only an amber **Unverified report**. It expires after 15 minutes.
-3. When **3 different devices** report within 15 minutes, the area turns **red** and the map updates live for everyone.
-4. When power returns, **2 different devices** confirm **Light is back** and the area turns green.
-5. Share the area on WhatsApp. The link (`/?l=<id>`) opens straight on that locality.
+1. Allow location. The map opens on your street. You are in a group with everyone inside the same 1 km square.
+2. Tap "Light gone" when your power cuts. One report is only an amber "Unverified report" and expires after 15 minutes.
+3. When 3 different devices in the same square report within 15 minutes, the square turns red for everyone, live.
+4. When power returns, 2 different devices tap "Light is back" and the square turns green.
+5. Share the area on WhatsApp, as an image, or as a link (/?c=<square>) that opens straight on that street.
+
+## Street-level groups
+
+- The map is split into 1 km squares. No sign-up, no joining: the square you stand in is your group.
+- Tap anywhere on the map to look at any other street. Street names come from OpenStreetMap.
+- Only the 1 km square is stored, never your exact position.
+- Reporting needs location: you must be within about 1.2 km of the square. Demo mode lets judges try it from anywhere, and those reports are marked simulated.
+- Limit: people on opposite sides of a square border are in different groups.
+
+## Official notices from electricity companies (pilot)
+
+- Companies such as IESCO and K-Electric register at /#provider (pilot cities: Islamabad and Rawalpindi). A BijliBoard admin approves each company in /#admin before anything is public.
+- An approved company posts a notice: transformer or repair work, load shedding, or other, with start time, expected end, and either the whole city or chosen areas. A sorry message with the times is filled in automatically and can be edited.
+- People in those areas see an "Official notice" strip and a notice card on the map, labelled with the provider name.
+- Phone alerts (Web Push) and emails go to people who signed up on the first screen, within about a minute. Signing up is optional. Location is still needed.
+- Honest limits: provider sign-in is a simple email and passcode, approved by hand, so treat it as a pilot and not as proof of identity. The email sender is on Resend's free test domain, so emails only reach the account owner until a domain is verified. Push alerts work for everyone who allowed them. Notices are posted by the companies themselves, never invented by BijliBoard.
 
 ## Why you can trust the map (trust engine)
 
-- Status is **computed from raw reports**, not stored, so it can't drift.
-- The same device can't send the same report for the same area within 10 minutes (database trigger).
-- Reports can't be back-dated (row-level security checks `created_at`).
-- Red with no new report for 45 minutes becomes amber "Maybe restored?" and anyone can confirm; after 3 hours with no activity it fades to grey "No recent reports".
-- Reports from phones within 5 km of the area count fully; far or location-off reports count one third.
-- 2-minute undo for your own report. The device ID is a hash of a secret kept on the phone, so nobody else can delete your report.
-- Admin view flags devices with 8+ reports in 24h or reports across 3+ areas.
+- Status is computed from raw reports, not stored, so it cannot drift.
+- The same device cannot send the same report for the same square within 10 minutes (database trigger), and is limited to 10 reports an hour and 3 squares an hour.
+- Reports cannot be back-dated (row-level security checks created_at).
+- Red with no new report for 45 minutes becomes amber "Maybe restored?" and anyone can confirm. After 3 hours with no activity it fades to grey "No recent reports".
+- Reports from phones within 5 km count fully. Reports from farther away count one third.
+- 2-minute undo for your own report. The device ID is a hash of a secret kept on the phone, so nobody else can remove your report.
+- The admin view flags devices with 8 or more reports in 24 hours, or reports across 3 or more squares.
 
 ## Features
 
-- Live map (Leaflet + OpenStreetMap), realtime via Supabase
+- Live map (Leaflet and OpenStreetMap), realtime through Supabase
+- Street-level groups, "Find me", nearby active areas within 25 km
+- "Kab aaye gi?" estimate: when an area is out and has at least 2 finished past outages, it shows how long past outages lasted. It is an estimate from community reports, not a promise.
 - 7-day history per area: outage count, average length, usual blackout hours
-- "Most affected this week" ranking and city filter
-- Per-area share links and WhatsApp share
-- Light and dark themes
-- **Judge Mode**: adds one labeled simulated neighbour so a single person can watch the whole cycle alone
-- Admin dashboard (`/#admin`, Supabase Auth, enforced by database policies): review, delete, flag, add localities
+- "Most affected this week" ranking and a national Stats page (/#stats)
+- Urdu and English, with right-to-left layout
+- Share as WhatsApp text, as an image card, or as a link
+- Reminders: if you reported light gone and forget to tap "Light is back", BijliBoard reminds you by push (and by email if you gave one) after about 30 minutes, at most 3 times
+- In-tab alerts: "Alert me when this area changes" notifies you while BijliBoard is open
+- Installable as an app (PWA), light and dark themes that follow your phone
+- Demo mode for judges, with a 20-second scripted demo
+- Admin dashboard (/#admin, Supabase Auth, enforced by database policies): review and delete reports, flag devices, manage areas, approve electricity companies
+
+## Demo mode (for judges)
+
+Tap "Demo mode (for judges)" on the first screen. Everything is dummy data, clearly labelled. You can report from anywhere, add labelled simulated neighbours, and press "Play 20-second demo" to watch an area go green, amber, red and back to green. Real use needs real phones, real reports from neighbours, and location.
 
 ## Stack
 
-Vite + React, Tailwind v4, Supabase (Postgres, RLS, Realtime), react-leaflet, Vercel. No AI services.
+Vite and React, Tailwind v4, Supabase (Postgres, row-level security, Realtime, Auth, Edge Functions, pg_cron), react-leaflet, Web Push (VAPID), Resend for email, Vercel. No AI services.
 
 ## Run locally
 
-```bash
-npm install
-# create .env.local with:
-# VITE_SUPABASE_URL=...
-# VITE_SUPABASE_ANON_KEY=...
-npm run dev
-```
+    npm install
+    create .env.local with:
+      VITE_SUPABASE_URL=...
+      VITE_SUPABASE_ANON_KEY=...
+      VITE_VAPID_PUBLIC_KEY=...   (optional, turns on push)
+      VITE_EMAIL_REMINDERS=1      (optional, shows the email box)
+    npm run dev
 
-Run `supabase/schema.sql` in the Supabase SQL Editor first.
+Run these in the Supabase SQL Editor, in order: supabase/schema.sql, v2_trust.sql, v3_reminders.sql, v4_providers.sql. The Edge Function in supabase/functions/reminders needs the secrets VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT and CRON_KEY (and RESEND_API_KEY for email). The v3 and v4 scripts schedule it with pg_cron.
 
 ## Honesty and limits
 
-BijliBoard shows what neighbours report. It does not read utility data, and it says so on every screen. A determined attacker with many devices could still spam it, which is why reports are rate-limited per device and reviewable by an admin.
-
-
-## Anti-prank limits
-The location check stops remote pranks, but it is a deterrent, not proof: GPS can be faked, and one person standing in the area with several browser profiles could still look like several neighbours. Reports are rate-limited per device and an admin can review and delete them. A server-side IP limit is the next step.
-
-
-## Street-level groups
-- The map is split into 1 km squares. The square you stand in is your group: no sign-up, no joining.
-- Allow location and the map opens on your street. Tap anywhere on the map to look at any other street.
-- Only the 1 km square is stored, never your exact position. Street names come from OpenStreetMap.
-- Reporting needs location (you must be within about 1.2 km of the square). Demo mode lets judges try it from anywhere; those reports are marked simulated.
-- Limit: people on opposite sides of a square border are in different groups. The proximity check runs in the app, so it deters casual pranks but is not proof.
-
-## Estimates and alerts
-- "Kab aaye gi?": when an area is out and has at least 2 finished past outages, BijliBoard shows how long past outages there lasted and when power is often back. It is an estimate from community reports, not a promise.
-- Alerts: "Alert me when this area changes" sends a browser notification when the area turns red or comes back. It works while BijliBoard is open in a tab. There is no push server and no account.
-- Demo player: a 20-second scripted replay shows the whole mechanism on any area using labelled simulated neighbours.
-
-## Reminders
-- If you report light gone and forget to tap "Light is back", you can ask for a reminder. After about 30 minutes still marked as out, BijliBoard sends a push notification (and an email, if you gave one) with a one-tap link. At most 3 reminders, then it stops.
-- Push uses Web Push (VAPID) and a Supabase Edge Function on a 5-minute schedule. No account is needed. On iPhone, push works only after "Add to Home Screen".
-- Demo mode (for judges) is on the first screen: dummy data only, labelled. Real use needs real devices, real reports and location.
+- BijliBoard shows what neighbours report. It does not read utility data, and it says so on every screen. Official notices are shown only when an approved company posts them, and they are labelled.
+- Anti-prank checks are a deterrent, not proof. GPS can be faked, clearing browser storage creates a new device ID, and one person with several browser profiles could look like several neighbours. Reports are rate-limited per device and an admin can review and delete them. A server-side per-IP limit or a captcha is the next step.
+- Status is computed in the browser from the last 7 days of reports (up to 1000 rows).
+- The 10-minute duplicate rule blocks out, back, out within 10 minutes from one device.
+- On iPhone, push works only after "Add to Home Screen" (iOS 16.4 or later). In-tab alerts only work while the site is open.
+- Only one reminder per device and area at a time.
+- Map tiles come straight from OpenStreetMap, which is fine for a demo.
+- Outage apps exist in some form. The aim here is a fast, honest, street-level version that works without an account.
