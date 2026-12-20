@@ -19,8 +19,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Naskh+Arabic:wght@400;600;700&display=swap" rel="stylesheet" />
-</head>
+<style>
+    body { display: flex; flex-direction: column; }
+    #root { flex: 1 1 0; min-height: 0; }
+    #bb-nav { display: flex; align-items: stretch; height: 30px; flex-shrink: 0; position: relative; z-index: 4000; background: var(--bg2); border-bottom: 1px solid var(--border); font: 500 12px/1 "Inter Variable", system-ui, sans-serif; padding: 0 6px; overflow-x: auto; white-space: nowrap; }
+    #bb-nav a { color: var(--text2); text-decoration: none; padding: 0 12px; display: flex; align-items: center; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    #bb-nav a:hover { color: var(--text); }
+    #bb-nav a.on { color: var(--text); border-bottom-color: var(--text); }
+  </style>
+  </head>
   <body>
+    <nav id="bb-nav" aria-label="BijliBoard screens"><a href="/" data-k="m">People map</a><a href="/#provider" data-k="p">Electricity company</a><a href="/#admin" data-k="a">Admin</a></nav>
+    <script>(function(){var n=document.getElementById('bb-nav');function s(){var h=location.hash;var k=h==='#admin'?'a':h==='#provider'?'p':'m';n.querySelectorAll('a').forEach(function(a){a.className=a.getAttribute('data-k')===k?'on':''})}s();addEventListener('hashchange',s);n.addEventListener('click',function(e){var a=e.target.closest('a');if(!a)return;e.preventDefault();var k=a.getAttribute('data-k');if(k==='m'){location.href='/'}else{location.hash=(k==='a'?'#admin':'#provider');location.reload()}})})()</script>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

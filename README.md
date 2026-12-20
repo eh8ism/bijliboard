@@ -86,3 +86,8 @@ Run these in the Supabase SQL Editor, in order: supabase/schema.sql, v2_trust.sq
 - Only one reminder per device and area at a time.
 - Map tiles come straight from OpenStreetMap, which is fine for a demo.
 - Outage apps exist in some form. The aim here is a fast, honest, street-level version that works without an account.
+## Three screens
+- People map: https://bijliboard.vercel.app/ (no account; Urdu and English; demo mode for judges on the first screen)
+- Electricity company portal: https://bijliboard.vercel.app/#provider (companies register, get approved, post official notices)
+- Admin: https://bijliboard.vercel.app/#admin (staff sign-in only; moderation, areas, provider approval)
+A top bar on every page links the three. Access is enforced by Supabase sign-in and row-level security, not by hiding links.
