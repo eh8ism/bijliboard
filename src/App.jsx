@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from './lib/supabase'
-import { analyse, stats, fmtDur, fmtHour, fmtAgo, META } from './lib/status'
+import { analyse, stats, fmtDur, fmtHour, fmtAgo, META, pn, cn } from './lib/status'
 import MapView from './MapView'
 
 const UNDO_MS = 120000
@@ -24,8 +24,8 @@ const b64u = (s) => {
   const raw = atob((s + '='.repeat((4 - (s.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
   return Uint8Array.from(raw.split('').map((c) => c.charCodeAt(0)))
 }
-const pkt = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
-const N = {
+const pkt = (iso, lang) => new Date(iso).toLocaleString(lang === 'ur' ? 'ur-PK' : 'en-GB', { timeZone: 'Asia/Karachi', weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true })
+const NEN = {
   gAlertsTitle: 'Get official alerts (optional)',
   gAlertsBody: 'Electricity companies like IESCO and K-Electric can post transformer repairs and load shedding times. Leave your email to hear about them for your area. Location is still needed.',
   gMail: 'Email (optional)',
@@ -37,7 +37,45 @@ const N = {
   stripLabel: 'Official notice',
   kinds: { repair: 'Transformer / repair', loadshed: 'Load shedding', other: 'Notice' },
   forProviders: 'Electricity company? Post notices here',
+  until: (a) => 'until ' + a,
+  range: (a, b) => a + ' to ' + b,
+  demo: '(demo notice, not real)',
 }
+const NUR = {
+  gAlertsTitle: 'سرکاری الرٹس حاصل کریں (اختیاری)',
+  gAlertsBody: 'آئیسکو اور کے الیکٹرک جیسی بجلی کمپنیاں ٹرانسفارمر کی مرمت اور لوڈ شیڈنگ کے اوقات پوسٹ کر سکتی ہیں۔ اپنے علاقے کی اطلاع کے لیے ای میل لکھیں۔ لوکیشن پھر بھی ضروری ہے۔',
+  gMail: 'ای میل (اختیاری)',
+  gPush: 'اس فون پر بھی الرٹس بھیجیں',
+  badMail: 'یہ ای میل درست نہیں لگ رہی۔',
+  noticeTitle: 'سرکاری نوٹس',
+  verified: '(تصدیق شدہ کمپنی)',
+  noticeNote: 'یہ نوٹس بجلی بورڈ پر رجسٹرڈ اور منظور شدہ بجلی کمپنیاں پوسٹ کرتی ہیں۔ عوامی رپورٹس الگ ہیں۔',
+  stripLabel: 'سرکاری نوٹس',
+  kinds: { repair: 'ٹرانسفارمر / مرمت', loadshed: 'لوڈ شیڈنگ', other: 'نوٹس' },
+  forProviders: 'بجلی کمپنی ہیں؟ یہاں نوٹس پوسٹ کریں',
+  until: (a) => a + ' تک',
+  range: (a, b) => a + ' سے ' + b + ' تک',
+  demo: '(ڈیمو نوٹس، اصلی نہیں)',
+}
+const NN = { en: NEN, ur: NUR }
+const UR_ORG = { 'IESCO (demo)': 'آئیسکو (ڈیمو)', IESCO: 'آئیسکو', 'K-Electric': 'کے الیکٹرک', LESCO: 'لیسکو', FESCO: 'فیسکو', MEPCO: 'میپکو', PESCO: 'پیسکو', GEPCO: 'گیپکو', HESCO: 'حیسکو', SEPCO: 'سیپکو', QESCO: 'کیسکو', TESCO: 'ٹیسکو' }
+const orgName = (o, lang) => (lang === 'ur' ? (UR_ORG[o] || o) : o)
+const areaLbl = (n, lang) => {
+  const a = n.area_label || n.city || ''
+  if (lang !== 'ur') return a
+  const k = a.indexOf(' (all areas)')
+  if (k > 0) return cn(a.slice(0, k), 'ur') + ' (تمام علاقے)'
+  return pn(a, 'ur') !== a ? pn(a, 'ur') : cn(a, 'ur')
+}
+const noticeMsg = (n, lang) => {
+  if (lang === 'ur' && n.message.indexOf('DEMO NOTICE') === 0) {
+    return n.kind === 'loadshed'
+      ? 'ڈیمو نوٹس، اصلی اعلان نہیں۔ یہ دکھاتا ہے کہ پورے شہر کے لیے لوڈ شیڈنگ کے اوقات کیسے نظر آئیں گے۔ ہم تکلیف پر معذرت خواہ ہیں۔'
+      : 'ڈیمو نوٹس، اصلی اعلان نہیں۔ یہ دکھاتا ہے کہ بجلی کمپنی ٹرانسفارمر کی مرمت کے بارے میں آپ کے علاقے کو بحالی کے متوقع وقت اور معذرت کے ساتھ کیسے آگاہ کرتی ہے۔'
+  }
+  return n.message
+}
+const errText = (m, t) => (String(m).indexOf('duplicate') >= 0 ? t.dupes : String(m).indexOf('rate limit: too many') >= 0 ? t.rateMany : String(m).indexOf('rate limit') >= 0 ? t.rateAreas : t.sendFail)
 const sc = (n) => Number(n.toFixed(1))
 const km = (a, b, c, d) => {
   const p = Math.PI / 180, x = (c - a) * p, y = (d - b) * p
@@ -52,10 +90,10 @@ const cellBox = (key) => {
   const x = Number(p[0]), y = Number(p[1])
   return { lat: (x + 0.5) / 100, lng: (y + 0.5) / 100 }
 }
-const nameCache = () => { try { return JSON.parse(localStorage.getItem('bb-names') || '{}') } catch (e) { return {} } }
-async function geocode(lat, lng) {
+const nameCache = () => { try { return JSON.parse(localStorage.getItem('bb-names2') || '{}') } catch (e) { return {} } }
+async function geocode(lat, lng, lang) {
   try {
-    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=en&lat=' + lat + '&lon=' + lng)
+    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=' + (lang === 'ur' ? 'ur' : 'en') + '&lat=' + lat + '&lon=' + lng)
     if (!r.ok) throw new Error('geocode')
     const j = await r.json()
     const a = j.address || {}
@@ -92,6 +130,10 @@ const T = {
     sentBack: 'Thanks! Restoration report sent.', simSent: 'Simulated neighbour added.',
     undo: 'Oops, undo my report', undone: 'Report removed.', undoFail: 'Too late to undo (2 minute limit).',
     dupes: 'You already sent this a moment ago. Wait a few minutes.',
+    rateMany: 'Too many reports from this device. Try again in a while.',
+    rateAreas: 'One device cannot report from many areas in an hour.',
+    sendFail: 'Could not send. Please try again.',
+    wait: 'Please wait...',
     share: 'WhatsApp', shareImg: 'Share image', makingImg: 'Making...', imgSaved: 'Image saved.', imgFail: 'Could not make the image.',
     copy: 'Copy link', copied: 'Link copied.', copyFail: 'Could not copy. Copy the address bar instead.',
     howTitle: 'How it works',
@@ -177,6 +219,10 @@ const T = {
     sentBack: 'شکریہ! بحالی کی رپورٹ بھیج دی گئی۔', simSent: 'نمونہ پڑوسی شامل ہو گیا۔',
     undo: 'غلطی ہو گئی، رپورٹ واپس لیں', undone: 'رپورٹ ہٹا دی گئی۔', undoFail: 'اب واپس نہیں ہو سکتی (2 منٹ کی حد)۔',
     dupes: 'آپ یہ ابھی بھیج چکے ہیں۔ چند منٹ انتظار کریں۔',
+    rateMany: 'اس ڈیوائس سے بہت زیادہ رپورٹس ہو گئیں۔ کچھ دیر بعد دوبارہ کوشش کریں۔',
+    rateAreas: 'ایک ڈیوائس ایک گھنٹے میں کئی علاقوں سے رپورٹ نہیں کر سکتی۔',
+    sendFail: 'رپورٹ نہیں بھیجی جا سکی۔ دوبارہ کوشش کریں۔',
+    wait: 'براہ کرم انتظار کریں...',
     share: 'واٹس ایپ', shareImg: 'تصویر شیئر کریں', makingImg: 'بن رہی ہے...', imgSaved: 'تصویر محفوظ ہو گئی۔', imgFail: 'تصویر نہیں بن سکی۔',
     copy: 'لنک کاپی', copied: 'لنک کاپی ہو گیا۔', copyFail: 'کاپی نہیں ہوا۔ ایڈریس بار سے کاپی کریں۔',
     howTitle: 'یہ کیسے کام کرتا ہے',
@@ -290,6 +336,62 @@ async function drawCard(info) {
   return new Promise((res) => c.toBlob(res, 'image/png'))
 }
 
+async function drawCard2(info) {
+  const ur = info.lang === 'ur'
+  const F = ur ? '"Noto Naskh Arabic", "Segoe UI", Tahoma, sans-serif' : '"Inter Variable", sans-serif'
+  const FH = ur ? F : '"Fraunces Variable", Georgia, serif'
+  try {
+    await document.fonts.load('400 40px "Noto Naskh Arabic"', 'اردو')
+    await document.fonts.load('400 96px "Fraunces Variable"')
+    await document.fonts.load('500 30px "Inter Variable"')
+  } catch (e) {}
+  const W = 1080, H = 1350
+  const c = document.createElement('canvas')
+  c.width = W; c.height = H
+  const g = c.getContext('2d')
+  const X = ur ? W - 96 : 96
+  g.direction = ur ? 'rtl' : 'ltr'
+  g.textAlign = ur ? 'right' : 'left'
+  g.fillStyle = '#EFEDE6'; g.fillRect(0, 0, W, H)
+  g.strokeStyle = '#D4D1C7'; g.lineWidth = 2; g.strokeRect(48, 48, W - 96, H - 96)
+  g.fillStyle = '#17191A'
+  g.font = '500 28px ' + F
+  g.fillText(info.brand, X, 128)
+  g.fillStyle = '#5E6360'
+  g.font = '400 28px ' + F
+  g.fillText(info.sub, X, 176)
+  g.fillStyle = '#17191A'
+  let size = 104
+  g.font = '400 ' + size + 'px ' + FH
+  while (g.measureText(info.name).width > W - 192 && size > 44) {
+    size -= 6
+    g.font = '400 ' + size + 'px ' + FH
+  }
+  g.fillText(info.name, X, 430)
+  g.fillStyle = '#5E6360'
+  g.font = '400 38px ' + F
+  g.fillText(info.city || '', X, 496)
+  g.strokeStyle = '#D4D1C7'
+  g.beginPath(); g.moveTo(96, 560); g.lineTo(W - 96, 560); g.stroke()
+  g.fillStyle = info.hex
+  g.beginPath(); g.arc(ur ? W - 122 : 122, 680, 26, 0, Math.PI * 2); g.fill()
+  g.fillStyle = '#17191A'
+  g.font = '400 76px ' + FH
+  g.fillText(info.label, ur ? W - 172 : 172, 706)
+  g.fillStyle = '#5E6360'
+  g.font = '400 40px ' + F
+  let y = 810
+  info.lines.forEach((ln) => { g.fillText(ln, X, y); y += ur ? 72 : 62 })
+  g.fillStyle = '#5E6360'
+  g.font = '400 28px ' + F
+  g.fillText(info.note, X, H - 170)
+  g.fillStyle = '#17191A'
+  g.font = '500 34px "Inter Variable", sans-serif'
+  g.direction = 'ltr'
+  g.fillText('bijliboard.vercel.app', X, H - 110)
+  return new Promise((res) => c.toBlob(res, 'image/png'))
+}
+
 function Bars({ n, of, color }) {
   return (
     <div className="flex gap-1.5 mt-4">
@@ -338,6 +440,7 @@ export default function App() {
   const [dark, setDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches)
   const [lang, setLang] = useState(() => localStorage.getItem('bb-lang2') || ((navigator.language || '').toLowerCase().startsWith('ur') ? 'ur' : 'en'))
   const t = T[lang]
+  const N = NN[lang]
 
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)')
@@ -350,6 +453,7 @@ export default function App() {
     document.documentElement.lang = lang
     document.documentElement.dir = lang === 'ur' ? 'rtl' : 'ltr'
     localStorage.setItem('bb-lang2', lang)
+    document.title = lang === 'ur' ? 'بجلی بورڈ | آپ کی گلی میں بجلی کی بندش' : 'BijliBoard | live power cuts on your street'
   }, [lang])
   useEffect(() => {
     const i = setInterval(() => setNow(Date.now()), 5000)
@@ -436,19 +540,21 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (!selKey || cells[selKey] || names[selKey]) return
+    const nk = lang + ':' + selKey
+    if (!selKey || names[nk]) return
+    if (cells[selKey] && (lang !== 'ur' || pn(cells[selKey].name, 'ur') !== cells[selKey].name)) return
     const b = cellBox(selKey)
     const h = setTimeout(async () => {
-      const g = await geocode(b.lat, b.lng)
-      const v = g || { name: 'Area ' + b.lat.toFixed(2) + ', ' + b.lng.toFixed(2), city: '' }
+      const g = await geocode(b.lat, b.lng, lang)
+      const v = g || { name: (lang === 'ur' ? 'علاقہ ' : 'Area ') + b.lat.toFixed(2) + ', ' + b.lng.toFixed(2), city: '' }
       setNames((n) => {
-        const x = Object.assign({}, n, { [selKey]: v })
-        try { localStorage.setItem('bb-names', JSON.stringify(x)) } catch (e) {}
+        const x = Object.assign({}, n, { [nk]: v })
+        try { localStorage.setItem('bb-names2', JSON.stringify(x)) } catch (e) {}
         return x
       })
     }, 600)
     return () => clearTimeout(h)
-  }, [selKey, cells])
+  }, [selKey, cells, lang])
 
   useEffect(() => {
     const load = () => supabase.from('notices').select('*').eq('cancelled', false).gt('ends_at', new Date().toISOString()).order('starts_at').limit(100).then(({ data }) => setNotices(data || []))
@@ -487,16 +593,18 @@ export default function App() {
     askLoc(true)
   }
 
-  const cellList = useMemo(() => Object.values(cells).map((c) => Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng) })), [cells])
+  const dn = (c) => (lang === 'ur' ? (pn(c.name, 'ur') !== c.name ? pn(c.name, 'ur') : (names['ur:' + c.cell] ? names['ur:' + c.cell].name : c.name)) : c.name)
+  const cellList = useMemo(() => Object.values(cells).map((c) => Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng), nameEn: c.name, name: dn(c), city: cn(c.city, lang) })), [cells, names, lang])
 
   const selCell = useMemo(() => {
     if (!selKey) return null
     const c = cells[selKey]
-    if (c) return Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng) })
+    if (c) return Object.assign({}, c, { lat: Number(c.lat), lng: Number(c.lng), name: dn(c), city: cn(c.city, lang), cityEn: c.city })
     const b = cellBox(selKey)
-    const n = names[selKey]
-    return { cell: selKey, lat: b.lat, lng: b.lng, name: n ? n.name : '', city: n ? n.city : '', virtual: true }
-  }, [selKey, cells, names])
+    const n = names[lang + ':' + selKey] || names['en:' + selKey]
+    const ne = names['en:' + selKey]
+    return { cell: selKey, lat: b.lat, lng: b.lng, name: n ? n.name : '', city: n ? n.city : '', cityEn: ne ? ne.city : (n ? n.city : ''), virtual: true }
+  }, [selKey, cells, names, lang])
 
   const info = useMemo(() => {
     const g = {}
@@ -518,7 +626,7 @@ export default function App() {
     }).filter(Boolean).sort((a, b) => b.count - a.count || b.total - a.total)
   }, [cellList, info, now])
 
-  const nameOf = (key) => (cells[key] ? cells[key].name : (names[key] ? names[key].name : '...'))
+  const nameOf = (key) => (cells[key] ? dn(cells[key]) : ((names[lang + ':' + key] || names['en:' + key]) ? (names[lang + ':' + key] || names['en:' + key]).name : '...'))
 
   const events = useMemo(() => {
     return reports
@@ -534,7 +642,7 @@ export default function App() {
   const outCount = Object.values(info).filter((i) => i.status === 'out').length
   const noticesHere = notices.filter((n) => {
     if (n.cells && n.cells.length) return n.cells.indexOf(selKey) >= 0
-    const c = ((selCell && selCell.city) || '').toLowerCase(), nc = (n.city || '').toLowerCase()
+    const c = ((selCell && (selCell.cityEn !== undefined ? selCell.cityEn : selCell.city)) || '').toLowerCase(), nc = (n.city || '').toLowerCase()
     return !!c && !!nc && (c.indexOf(nc) >= 0 || nc.indexOf(c) >= 0)
   })
   const goOut = () => {
@@ -544,7 +652,7 @@ export default function App() {
   const labelOf = (k) => (t.labels ? t.labels[k] : META[k].label)
   const startDemo = () => {
     setJudge(true); setGate(false); setDemoNote(true)
-    const c = cellList.find((x) => x.name === 'Attock City') || cellList[0]
+    const c = cellList.find((x) => x.nameEn === 'Attock City') || cellList[0]
     if (c) { selectKey(c.cell, true); toTop() }
   }
   const [watch, setWatch] = useState(() => { try { return JSON.parse(localStorage.getItem('bb-watch') || '[]') } catch (e) { return [] } })
@@ -584,13 +692,13 @@ export default function App() {
   }
   const demoGo = () => {
     setJudge(true); setGate(false)
-    const c = cellList.find((x) => x.name === 'Attock City') || cellList[0]
+    const c = cellList.find((x) => x.nameEn === 'Attock City') || cellList[0]
     if (c) { selectKey(c.cell, true); toTop() }
   }
 
   const ensureCell = async () => {
     if (!selCell || cells[selKey]) return
-    const nm = names[selKey] || (await geocode(selCell.lat, selCell.lng)) || { name: 'Area ' + selCell.lat.toFixed(2) + ', ' + selCell.lng.toFixed(2), city: '' }
+    const nm = names['en:' + selKey] || (await geocode(selCell.lat, selCell.lng, 'en')) || { name: 'Area ' + selCell.lat.toFixed(2) + ', ' + selCell.lng.toFixed(2), city: '' }
     const row = { cell: selKey, lat: selCell.lat, lng: selCell.lng, name: nm.name, city: nm.city || '' }
     await supabase.from('cells').upsert(row, { onConflict: 'cell', ignoreDuplicates: true })
     setCells((c) => (c[selKey] ? c : Object.assign({}, c, { [selKey]: row })))
@@ -615,7 +723,7 @@ export default function App() {
       {gate && (
         <div className="fixed inset-0 z-[3000] bg-bg overflow-y-auto flex p-6">
           <div className="max-w-md w-full m-auto">
-            <p className={eyebrow}>BijliBoard</p>
+            <p className={eyebrow}>{lang === 'ur' ? 'بجلی بورڈ' : 'BijliBoard'}</p>
             <h2 className="font-display text-4xl leading-tight mt-2">{t.gateTitle}</h2>
             <p className="text-sm text-ink2 mt-4">{t.gateBody}</p>
             {geo === 'denied' && <p className="text-sm mt-4" style={{ color: 'var(--out)' }}>{t.gateBlocked}</p>}
@@ -640,7 +748,7 @@ export default function App() {
       {demoNote && (
         <div className="fixed inset-0 z-[3500] bg-bg/90 flex items-center justify-center p-6">
           <div className="max-w-md w-full border border-line bg-surface p-6 rounded-sm">
-            <p className={eyebrow}>BijliBoard</p>
+            <p className={eyebrow}>{lang === 'ur' ? 'بجلی بورڈ' : 'BijliBoard'}</p>
             <h2 className="font-display text-3xl leading-tight mt-2">{t.dmTitle}</h2>
             <p className="text-sm mt-4">{t.dmBody1}</p>
             <p className="text-sm text-ink2 mt-3">{t.dmBody2}</p>
@@ -667,7 +775,7 @@ export default function App() {
       {noticesHere.length > 0 && view !== 'stats' && (
         <div className="shrink-0 flex items-center gap-3 px-4 py-1.5 text-xs border-b border-line bg-bg2">
           <span className="font-medium shrink-0" style={{ color: 'var(--verify)' }}>{N.stripLabel}</span>
-          <span className="truncate">{noticesHere[0].org + ': ' + (N.kinds[noticesHere[0].kind] || N.kinds.other) + ' / ' + (noticesHere[0].area_label || noticesHere[0].city) + ' / until ' + pkt(noticesHere[0].ends_at)}</span>
+          <span className="truncate">{orgName(noticesHere[0].org, lang) + ': ' + (N.kinds[noticesHere[0].kind] || N.kinds.other) + ' / ' + areaLbl(noticesHere[0], lang) + ' / ' + N.until(pkt(noticesHere[0].ends_at, lang))}</span>
           {noticesHere.length > 1 && <span className="text-ink2 shrink-0">{'+' + (noticesHere.length - 1)}</span>}
         </div>
       )}
@@ -678,7 +786,7 @@ export default function App() {
         </div>
       )}
       {view === 'stats' ? (
-        <StatsPage t={t} lang={lang} cellList={cellList} info={info} ranking={ranking} reports={reports} onPick={(k) => selectKey(k, true)} />
+        <StatsPage t={t} lang={lang} labelOf={labelOf} cellList={cellList} info={info} ranking={ranking} reports={reports} onPick={(k) => selectKey(k, true)} />
       ) : (
         <main className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
           {selCell && info[selKey] && (
@@ -687,7 +795,7 @@ export default function App() {
               add={add} remove={remove} reports={reports} myId={myId} ranking={ranking} t={t} lang={lang} toTop={toTop} labelOf={labelOf} watching={watch.indexOf(selKey) >= 0} onWatch={toggleWatch} notices={noticesHere} />
           )}
           <div className="relative order-1 lg:order-2 h-[46vh] lg:h-auto lg:flex-1 shrink-0">
-            <MapView cells={cellList} info={info} selKey={selKey} me={me} focus={focus} dark={dark}
+            <MapView cells={cellList} info={info} selKey={selKey} me={me} focus={focus} dark={dark} lang={lang}
               onPick={(lat, lng) => selectKey(cellOf(lat, lng), false)} onSelect={(k) => selectKey(k, false)} />
             <button onClick={() => askLoc(true)} className="absolute top-3 end-3 z-[500] px-3 py-2 text-sm border border-line bg-surface rounded-sm">
               {geo === 'wait' ? t.locating : t.locate}
@@ -713,7 +821,7 @@ export default function App() {
   )
 }
 
-function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
+function StatsPage({ t, lang, labelOf, cellList, info, ranking, reports, onPick }) {
   const outNow = cellList.filter((c) => info[c.cell] && info[c.cell].status === 'out')
   const outs = reports.filter((r) => r.kind === 'out')
   const hrs = new Array(24).fill(0)
@@ -739,7 +847,7 @@ function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
           {outNow.map((c) => (
             <button key={c.cell} onClick={() => onPick(c.cell)} className="w-full flex justify-between py-3 border-b border-line text-start">
               <span>{c.name}{c.city ? ', ' + c.city : ''}</span>
-              <span style={{ color: 'var(--out)' }}>{META.out.label}</span>
+              <span style={{ color: 'var(--out)' }}>{labelOf('out')}</span>
             </button>
           ))}
         </div>
@@ -763,7 +871,7 @@ function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
             ))}
           </div>
           <div className="flex justify-between text-[11px] text-ink2 mt-2" dir="ltr">
-            <span>{fmtHour(0, 'en')}</span><span>{fmtHour(6, 'en')}</span><span>{fmtHour(12, 'en')}</span><span>{fmtHour(18, 'en')}</span><span>{fmtHour(23, 'en')}</span>
+            <span>{fmtHour(0, lang)}</span><span>{fmtHour(6, lang)}</span><span>{fmtHour(12, lang)}</span><span>{fmtHour(18, lang)}</span><span>{fmtHour(23, lang)}</span>
           </div>
         </div>
         <p className="text-xs text-ink2 mt-10">{t.statsNote(sims)}</p>
@@ -773,6 +881,7 @@ function StatsPage({ t, lang, cellList, info, ranking, reports, onPick }) {
 }
 
 function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelect, onLocate, ensureCell, add, remove, ranking, t, lang, toTop, labelOf, reports, myId, watching, onWatch, notices }) {
+  const N = NN[lang]
   const [toast, setToast] = useState(null)
   const [busy, setBusy] = useState(false)
   const [imgBusy, setImgBusy] = useState(false)
@@ -822,7 +931,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
       .insert({ cell: cell.cell, kind, device_id, is_sim, near: true })
       .select().single()
     setBusy(false)
-    if (error) { say(error.message.includes('duplicate') ? t.dupes : error.message, 'var(--out)'); return }
+    if (error) { say(errText(error.message, t), 'var(--out)'); return }
     add(data)
     if (navigator.vibrate) navigator.vibrate(40)
     if (!sim) {
@@ -857,14 +966,14 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
     setImgBusy(true)
     try {
       const lines = []
-      if (d.since && isOut) lines.push('Out for about ' + fmtDur(now - d.since, 'en'))
+      if (d.since && isOut) lines.push(lang === 'ur' ? 'تقریباً ' + fmtDur(now - d.since, 'ur') + ' سے بجلی بند' : 'Out for about ' + fmtDur(now - d.since, 'en'))
       const n = d.status === 'out' ? d.confirms : d.status === 'restoring' ? d.restores : d.pending
-      if (n > 0) lines.push(n + (n === 1 ? ' community report' : ' community reports'))
-      lines.push('Checked ' + new Date().toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }))
-      const blob = await drawCard({ name: title, city: cell.city, label: META[d.status].label, hex: META[d.status].hex, lines: lines })
-      const file = new File([blob], 'bijliboard-' + title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() + '.png', { type: 'image/png' })
+      if (n > 0) lines.push(lang === 'ur' ? n + ' عوامی رپورٹس' : n + (n === 1 ? ' community report' : ' community reports'))
+      lines.push((lang === 'ur' ? 'چیک کیا گیا: ' : 'Checked ') + new Date().toLocaleString(lang === 'ur' ? 'ur-PK' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }))
+      const blob = await drawCard2({ lang: lang, brand: lang === 'ur' ? 'بجلی بورڈ' : 'B I J L I B O A R D', sub: lang === 'ur' ? 'عوامی رپورٹس پر مبنی بندش کی تازہ صورتحال' : 'Live community outage report', note: lang === 'ur' ? 'عوامی رپورٹس پر مبنی، سرکاری ڈیٹا نہیں۔' : 'Community-reported, not official utility data.', name: title, city: cell.city, label: label, hex: META[d.status].hex, lines: lines })
+      const file = new File([blob], 'bijliboard-' + cell.cell + '.png', { type: 'image/png' })
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], text: title + ': ' + META[d.status].label + '. ' + location.origin + '/?c=' + cell.cell })
+        await navigator.share({ files: [file], text: title + ': ' + label + '. ' + location.origin + '/?c=' + cell.cell })
       } else {
         const u = URL.createObjectURL(blob)
         const a = document.createElement('a')
@@ -903,7 +1012,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
       const { data, error } = await supabase.from('reports')
         .insert({ cell: cell.cell, kind: plan[i][0], device_id: 'sim-' + crypto.randomUUID(), is_sim: true, near: true })
         .select().single()
-      if (error) { say(error.message, 'var(--out)'); break }
+      if (error) { say(errText(error.message, t), 'var(--out)'); break }
       add(data)
       if (navigator.vibrate) navigator.vibrate(25)
     }
@@ -944,7 +1053,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
     const row = { device_id: await sha(secret()), cell: cell.cell, area_name: title, push: sub ? sub.toJSON() : null, email: addr || null }
     const { error } = await supabase.from('reminders').insert(row)
     setRemBusy(false)
-    if (error && error.code !== '23505') { say(error.message, 'var(--out)'); return }
+    if (error && error.code !== '23505') { say(errText(error.message, t), 'var(--out)'); return }
     try {
       const l = JSON.parse(localStorage.getItem('bb-rem') || '[]')
       l.push(cell.cell)
@@ -1005,10 +1114,10 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
           <p className={eyebrow}>{N.noticeTitle}</p>
           {notices.slice(0, 4).map((n) => (
             <div key={n.id} className="border border-line bg-surface rounded-sm p-4 space-y-1.5" style={{ borderInlineStartStyle: 'solid', borderInlineStartWidth: 3, borderInlineStartColor: 'var(--verify)' }}>
-              <p className="text-xs text-ink2">{n.org + ' ' + (n.org.indexOf('demo') >= 0 ? '(demo notice, not real)' : N.verified) + ' / ' + (N.kinds[n.kind] || N.kinds.other)}</p>
-              <p className="text-sm font-medium">{n.area_label || n.city}</p>
-              <p className="text-sm">{n.message}</p>
-              <p className="text-xs text-ink2">{pkt(n.starts_at) + ' to ' + pkt(n.ends_at)}</p>
+              <p className="text-xs text-ink2">{orgName(n.org, lang) + ' ' + (n.org.indexOf('demo') >= 0 ? N.demo : N.verified) + ' / ' + (N.kinds[n.kind] || N.kinds.other)}</p>
+              <p className="text-sm font-medium">{areaLbl(n, lang)}</p>
+              <p className="text-sm">{noticeMsg(n, lang)}</p>
+              <p className="text-xs text-ink2">{N.range(pkt(n.starts_at, lang), pkt(n.ends_at, lang))}</p>
             </div>
           ))}
           <p className="text-xs text-ink2">{N.noticeNote}</p>
@@ -1052,7 +1161,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
             {remOn ? <p className="text-sm" style={{ color: 'var(--ok)' }}>{t.remindOn}</p> : (
               <>
                 {MAILON && <input type="email" dir="ltr" value={mail} onChange={(e) => setMail(e.target.value)} placeholder={t.remindEmail} className="w-full border border-line bg-bg p-2.5 text-sm text-ink rounded-sm" />}
-                <button disabled={remBusy} onClick={remind} className="w-full rounded-sm py-2.5 text-sm font-medium bg-accent">{remBusy ? t.makingImg : t.remindBtn}</button>
+                <button disabled={remBusy} onClick={remind} className="w-full rounded-sm py-2.5 text-sm font-medium bg-accent">{remBusy ? t.wait : t.remindBtn}</button>
               </>
             )}
           </div>

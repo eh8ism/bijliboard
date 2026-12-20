@@ -22,7 +22,7 @@ function Clicks({ onPick }) {
   return null
 }
 
-export default function MapView({ cells, info, selKey, me, focus, dark, onPick, onSelect }) {
+export default function MapView({ cells, info, selKey, me, focus, dark, lang, onPick, onSelect }) {
   const box = selKey ? boxOf(selKey) : null
   const selSt = selKey && info[selKey] ? info[selKey].status : 'ok'
   const selM = META[selSt] || META.ok
@@ -62,7 +62,7 @@ export default function MapView({ cells, info, selKey, me, focus, dark, onPick, 
       {me && (
         <CircleMarker center={[me.lat, me.lng]} radius={6} bubblingMouseEvents={false}
           pathOptions={{ color: dark ? '#101211' : '#FFFFFF', fillColor: ink, fillOpacity: 1, weight: 3 }}>
-          <Tooltip direction="top" offset={[0, -6]}>You</Tooltip>
+          <Tooltip direction="top" offset={[0, -6]}>{lang === 'ur' ? 'آپ' : 'You'}</Tooltip>
         </CircleMarker>
       )}
     </MapContainer>

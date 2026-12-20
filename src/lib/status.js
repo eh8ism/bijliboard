@@ -111,3 +111,23 @@ export const fmtAgo = (ms, lang = 'en') => {
   const d = Math.round(h / 24)
   return lang === 'ur' ? d + ' دن پہلے' : d + ' d ago'
 }
+
+export const UR_AREA = {
+  'Attock City': 'اٹک شہر', 'Madina Town': 'مدینہ ٹاؤن', 'Blue Area': 'بلیو ایریا',
+  'E-11': 'ای-11', 'F-10': 'ایف-10', 'F-6': 'ایف-6', 'F-7': 'ایف-7', 'G-9': 'جی-9', 'G-11': 'جی-11', 'I-8': 'آئی-8',
+  'DHA Phase 6': 'ڈی ایچ اے فیز 6', 'Gulshan-e-Iqbal': 'گلشنِ اقبال', 'Johar Town': 'جوہر ٹاؤن', 'Model Town': 'ماڈل ٹاؤن',
+  'Multan Cantt': 'ملتان چھاؤنی', 'Hayatabad': 'حیات آباد', 'Satellite Town': 'سیٹلائٹ ٹاؤن',
+  'Adiala Road': 'اڈیالہ روڈ', 'Chaklala': 'چکلالہ', 'Committee Chowk': 'کمیٹی چوک', 'Raja Bazaar': 'راجہ بازار',
+  'Saddar': 'صدر', 'Westridge': 'ویسٹ رج',
+}
+export const UR_CITY = {
+  Attock: 'اٹک', Faisalabad: 'فیصل آباد', Islamabad: 'اسلام آباد', Karachi: 'کراچی', Lahore: 'لاہور',
+  Multan: 'ملتان', Peshawar: 'پشاور', Quetta: 'کوئٹہ', Rawalpindi: 'راولپنڈی',
+}
+export const pn = (name, lang) => {
+  if (lang !== 'ur' || !name) return name
+  if (UR_AREA[name]) return UR_AREA[name]
+  if (name.indexOf('Area ') === 0) return 'علاقہ ' + name.slice(5)
+  return name
+}
+export const cn = (city, lang) => (lang === 'ur' && UR_CITY[city] ? UR_CITY[city] : city)
