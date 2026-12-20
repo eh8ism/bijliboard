@@ -1005,7 +1005,7 @@ function Panel({ cell, d, cellList, info, me, geo, now, judge, setJudge, onSelec
           <p className={eyebrow}>{N.noticeTitle}</p>
           {notices.slice(0, 4).map((n) => (
             <div key={n.id} className="border border-line bg-surface rounded-sm p-4 space-y-1.5" style={{ borderInlineStartStyle: 'solid', borderInlineStartWidth: 3, borderInlineStartColor: 'var(--verify)' }}>
-              <p className="text-xs text-ink2">{n.org + ' ' + N.verified + ' / ' + (N.kinds[n.kind] || N.kinds.other)}</p>
+              <p className="text-xs text-ink2">{n.org + ' ' + (n.org.indexOf('demo') >= 0 ? '(demo notice, not real)' : N.verified) + ' / ' + (N.kinds[n.kind] || N.kinds.other)}</p>
               <p className="text-sm font-medium">{n.area_label || n.city}</p>
               <p className="text-sm">{n.message}</p>
               <p className="text-xs text-ink2">{pkt(n.starts_at) + ' to ' + pkt(n.ends_at)}</p>

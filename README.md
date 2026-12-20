@@ -27,6 +27,7 @@ Community-reported, not official utility data. Seeded history and demo-mode repo
 - Companies such as IESCO and K-Electric register at /#provider (pilot cities: Islamabad and Rawalpindi). A BijliBoard admin approves each company in /#admin before anything is public.
 - An approved company posts a notice: transformer or repair work, load shedding, or other, with start time, expected end, and either the whole city or chosen areas. A sorry message with the times is filled in automatically and can be edited.
 - People in those areas see an "Official notice" strip and a notice card on the map, labelled with the provider name.
+- Two labelled demo notices from "IESCO (demo)" are kept on, so judges can see the feature without registering anyone. They are marked "demo notice, not real" and never send emails.
 - Phone alerts (Web Push) and emails go to people who signed up on the first screen, within about a minute. Signing up is optional. Location is still needed.
 - Honest limits: provider sign-in is a simple email and passcode, approved by hand, so treat it as a pilot and not as proof of identity. The email sender is on Resend's free test domain, so emails only reach the account owner until a domain is verified. Push alerts work for everyone who allowed them. Notices are posted by the companies themselves, never invented by BijliBoard.
 

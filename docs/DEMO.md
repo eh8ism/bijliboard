@@ -7,6 +7,7 @@ Framing: community-reported, not official utility data. Demo reports are simulat
 1. Open the live link. On the first screen tap "Demo mode (for judges)". A popup explains that everything is dummy data. Tap "Got it, show me the demo". The map opens on Attock City and a banner says demo mode is on.
 2. Scroll the panel to the demo box and press "Play 20-second demo". Captions explain each step while the area goes green, amber (unverified), red (confirmed by 3 neighbours), amber (restoring) and green again. Simulated neighbours show as "(demo)" in the bottom bar.
 3. Tap the bottom bar to jump to the latest report. Open Stats (top right) for the national picture.
+4. Notice the "Official notice" strip at the top. It is a labelled demo notice from "IESCO (demo)" that shows what a company notice looks like.
 
 ## Official notices (about 40 seconds)
 1. Open /#provider and register a company (for example IESCO, Islamabad). Open /#admin, sign in, and approve it at the top of the page.

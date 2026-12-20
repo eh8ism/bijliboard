@@ -1,9 +1,10 @@
 import '@fontsource-variable/fraunces'
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, Suspense, lazy, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
-import Admin, { Provider } from './Admin.jsx'
+const Admin = lazy(() => import('./Admin.jsx'))
+const Provider = lazy(() => import('./Admin.jsx').then((m) => ({ default: m.Provider })))
 
 function Root() {
   const [h, setH] = useState(location.hash)
@@ -12,7 +13,7 @@ function Root() {
     addEventListener('hashchange', f)
     return () => removeEventListener('hashchange', f)
   }, [])
-  return h === '#admin' ? <Admin /> : h === '#provider' ? <Provider /> : <App />
+  return h === '#admin' || h === '#provider' ? <Suspense fallback={<p style={{ padding: 24 }}>Loading...</p>}>{h === '#admin' ? <Admin /> : <Provider />}</Suspense> : <App />
 }
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
