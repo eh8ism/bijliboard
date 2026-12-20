@@ -84,3 +84,9 @@ html[data-theme="dark"] .leaflet-tile-pane { filter: grayscale(1) invert(1) cont
 /* bb6-accent-fix: text on accent buttons had the same colour as the button */
 .bg-accent { color: var(--bg); }
 
+
+/* bb16-layout: top bar is fixed; app and full-screen popups start below it */
+body { display: block !important; padding-top: 30px !important; }
+#root { flex: none !important; height: 100% !important; }
+#bb-nav { position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important; }
+.fixed.inset-0 { top: 30px !important; overflow-y: auto !important; align-items: safe center !important; }
